@@ -71,13 +71,16 @@ const STATIONS = [
 
 /* ───────────── Theme, Scene, Weather, Clouds & Window Chrome */
 const SCENE_THEMES = [
-  ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp'],
-  ['miku', 'Hatsune Miku', 'Neon vokaloid · MikuPic', 'assets/scene-miku.webp'],
-  ['castle', 'Howl Qalʼasi', 'Studio Ghibli · Qalʼa', 'assets/scene-castle.webp'],
-  ['sakura', 'Sakura Pixel', 'Piksel poyezd va sakura', 'assets/scene-sakura.webp'],
-  ['kyoto', 'Kioto koʻchasi', 'Qorli anʼanaviy koʻcha', 'assets/scene-kyoto.webp'],
-  ['japan', 'Yaponiya tomlari', 'Binafsha anime shahar', 'assets/scene-japan.webp'],
-  ['tokyo', 'Tungi Tokio', 'Tungi megapolis', 'assets/scene-tokyo.webp'],
+  ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp', false],
+  ['cat', 'Yulduzli tun', 'Jonli piksel-art · Mushuk', 'assets/scene-cat-anim.webp', true],
+  ['sakura', 'Sakura Poyezd', 'Jonli piksel-art · Sakura', 'assets/scene-sakura.webp', true],
+  ['drive', 'Kiber Yoʻl', 'Jonli neon shahar', 'assets/scene-cyber-drive.webp', true],
+  ['river', 'Kioto Uyi', 'Jonli daryo va daraxtlar', 'assets/scene-kyoto-anim.webp', true],
+  ['miku', 'Hatsune Miku', 'Neon vokaloid · MikuPic', 'assets/scene-miku.webp', false],
+  ['castle', 'Howl Qalʼasi', 'Studio Ghibli · Qalʼa', 'assets/scene-castle.webp', false],
+  ['kyoto', 'Kioto koʻchasi', 'Qorli anʼanaviy koʻcha', 'assets/scene-kyoto.webp', false],
+  ['japan', 'Yaponiya tomlari', 'Binafsha anime shahar', 'assets/scene-japan.webp', false],
+  ['tokyo', 'Tungi Tokio', 'Tungi megapolis', 'assets/scene-tokyo.webp', false],
 ];
 
 const SCENE_MODES = [
@@ -303,7 +306,7 @@ function slotNow() {
 }
 
 /* ───────────── Playback & Mode Switching */
-const kid = { token: store.get('kidToken', null), acc: store.get('kidAcc', null), you: null };
+const kid = { token: store.get('kidToken', null), acc: store.get('kidAcc', null), you: null, pub: null };
 function hasKp() {
   const a = kid.acc;
   if (!a) return false;
@@ -1480,11 +1483,78 @@ async function syncProgress() {
 }
 
 /* ───────────── Profil & Sozlamalar Views */
-async function renderProfile() {
+function fmtDurLong(sec) {
+  const m = Math.round((sec || 0) / 60);
+  if (m < 60) return `${m} daq`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h} soat ${r} daq` : `${h} soat`;
+}
+
+function fmtDateShort(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+}
+
+async function renderProfile(skipFetch = false) {
   const root = $('#profileRoot');
-  const mins = Math.round(store.get('listened', 0) / 60);
+  const listenedSec = store.get('listened', 0);
   const songs = store.get('songs', 0);
   const a = kid.acc;
+  const pub = kid.pub;
+  const pubAcc = pub?.account || {};
+
+  // Compute local listening analytics
+  const rawStats = store.get('listeningStats', {});
+  const statEntries = Object.entries(rawStats)
+    .map(([id, v]) => ({ id, plays: v.plays || 0, sec: v.seconds || 0, tr: tracks.get(id) }))
+    .filter((x) => x.tr);
+  statEntries.sort((x, y) => (y.plays - x.plays) || (y.sec - x.sec));
+
+  const topTracks = statEntries.length
+    ? statEntries.slice(0, 5)
+    : [...S.liked].slice(0, 5).map((id) => ({ id, plays: 1, sec: 0, tr: tracks.get(id) })).filter((x) => x.tr);
+
+  // Station breakdown
+  const stCounts = { jpop: 0, ost: 0, riot: 0 };
+  const stSource = statEntries.length ? statEntries : [...S.liked].map((id) => ({ plays: 1, tr: tracks.get(id) })).filter((x) => x.tr);
+  for (const item of stSource) {
+    const st = stationOf(item.tr);
+    if (st in stCounts) stCounts[st] += Math.max(1, item.plays || 1);
+  }
+  const stTotal = Math.max(1, stCounts.jpop + stCounts.ost + stCounts.riot);
+
+  // Top artists
+  const arMap = new Map();
+  for (const item of stSource) {
+    const name = item.tr.artist || '';
+    if (!name) continue;
+    arMap.set(name, (arMap.get(name) || 0) + Math.max(1, item.plays || 1));
+  }
+  const topArtists = [...arMap.entries()]
+    .sort((x, y) => y[1] - x[1])
+    .slice(0, 6)
+    .map(([name, cnt]) => {
+      const ar = artistsList.find((x) => x.name.toLowerCase() === name.toLowerCase())
+        || artistsList.find((x) => name.toLowerCase().includes(x.name.toLowerCase()));
+      return { name, cnt, ar };
+    });
+
+  const bannerUrl = pubAcc.banner_url || '';
+  const accentCol = pubAcc.profile_color || 'var(--p)';
+  const displayName = a ? (pubAcc.display_name || a.name || a.username) : 'Mehmon';
+  const avatarSrc = pubAcc.avatar_url || a?.avatar || '';
+  const kpUntil = pub?.kawaii_pass_until ? fmtDateShort(pub.kawaii_pass_until) : '';
+  const joinedAt = pubAcc.created_at ? fmtDateShort(pubAcc.created_at) : '';
+
+  const xpInto = pub?.xp_into_level || 0;
+  const xpNeed = Math.max(1, pub?.xp_needed || 100);
+  const xpPct = Math.min(100, Math.round((xpInto / xpNeed) * 100));
+
+  const r = pub?.rank;
+  const rankPct = r?.next_xp ? Math.min(100, Math.round(((r.season_xp || 0) / r.next_xp) * 100)) : 0;
 
   root.innerHTML = `
     <div class="pg-head">
@@ -1492,44 +1562,154 @@ async function renderProfile() {
         <h2 class="pg-title">Profil</h2>
       </div>
     </div>
-    <div class="card-box">
-      <div class="prof-hero">
-        <div class="prof-av" style="${a?.avatar ? `background-image:url('${a.avatar}')` : ''}">${a?.avatar ? '' : (a ? (a.name || 'K')[0].toUpperCase() : 'K')}</div>
-        <div style="flex:1">
-          <div style="font-family:var(--display);font-size:18px;font-weight:600">${a ? esc(a.name || a.username) : 'Mehmon'}</div>
-          <div style="font-size:13px;color:var(--fg-50);margin-top:3px">${a ? '@' + esc(a.username || '') + (hasKp() ? ' · Kawaii Pass faol' : '') : 'Kawaii ID orqali kiring — sevimlilar va pleylistlar hamma qurilmada saqlanadi'}</div>
-          <div id="profRank" style="margin-top:8px;font-size:12.5px;color:var(--p)"></div>
+
+    <div class="card-box prof-card">
+      ${bannerUrl ? `<div class="prof-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="prof-banner is-empty" style="--ac:${esc(accentCol)}"></div>`}
+      <div class="prof-body">
+        <div class="prof-hero">
+          <div class="prof-av" style="${avatarSrc ? `background-image:url('${esc(avatarSrc)}')` : ''}">${avatarSrc ? '' : (displayName[0] || 'K').toUpperCase()}</div>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-family:var(--display);font-size:20px;font-weight:600">${esc(displayName)}</span>
+              ${pub?.is_admin ? '<span class="prof-badge is-adm">ADMIN</span>' : ''}
+              ${(hasKp() || kpUntil) ? `<span class="prof-badge is-kp">KAWAII PASS${kpUntil ? ' · ' + kpUntil + ' gacha' : ''}</span>` : ''}
+            </div>
+            <div style="font-size:12.5px;color:var(--fg-50);margin-top:3px">
+              ${a ? '@' + esc(a.username || '') + (joinedAt ? ` · Aʼzo: ${joinedAt}` : '') : 'Kawaii ID orqali kiring — sevimlilar va pleylistlar hamma qurilmada saqlanadi'}
+            </div>
+            ${pubAcc.mood ? `<div class="prof-mood">${esc(pubAcc.mood)}</div>` : ''}
+            ${pubAcc.bio ? `<div class="prof-bio">${esc(pubAcc.bio)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${a?.username ? `<button type="button" class="btn-ghost" id="btnOpenKid">Kawaii ID ↗</button>` : ''}
+            ${a ? `<button type="button" class="btn-ghost" id="btnLogout">Chiqish</button>` : `<button type="button" class="btn-primary" id="btnLogin">Kawaii ID · Kirish</button>`}
+          </div>
         </div>
-        <div>
-          ${a ? `<button type="button" class="btn-ghost" id="btnLogout">Chiqish</button>` : `<button type="button" class="btn-primary" id="btnLogin">Kawaii ID · Kirish</button>`}
+
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-v">${fmtDurLong(listenedSec)}</div><div class="stat-k">Tinglangan vaqt</div></div>
+          <div class="stat-card"><div class="stat-v">${songs}</div><div class="stat-k">Qoʻshiqlar</div></div>
+          <div class="stat-card"><div class="stat-v">${S.liked.size}</div><div class="stat-k">Sevimlilar</div></div>
+          <div class="stat-card"><div class="stat-v">${S.playlists.length}</div><div class="stat-k">Pleylistlar</div></div>
         </div>
       </div>
-      <div class="stats-grid">
-        <div class="stat-card"><div class="stat-v">${mins} daq</div><div class="stat-k">Tinglangan vaqt</div></div>
-        <div class="stat-card"><div class="stat-v">${songs}</div><div class="stat-k">Qoʻshiqlar</div></div>
-        <div class="stat-card"><div class="stat-v">${S.liked.size}</div><div class="stat-k">Sevimlilar</div></div>
-        <div class="stat-card"><div class="stat-v">${S.playlists.length}</div><div class="stat-k">Pleylistlar</div></div>
+    </div>
+
+    ${a ? `
+    <div class="prof-grid-2">
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Daraja va Tajriba (XP)</div>
+        ${pub ? `
+          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px">
+            <span style="font-family:var(--display);font-size:22px;font-weight:700;color:var(--p)">LEVEL ${pub.level || 1}</span>
+            <span style="font-family:var(--mono);font-size:12px;color:var(--fg-50)">${xpInto} / ${xpNeed} XP</span>
+          </div>
+          <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div>
+          <div class="prof-kv">
+            <span>Umumiy XP</span><b>${pub.xp_total ?? 0} XP</b>
+            <span>Honor darajasi</span><b>LVL ${pub.honor_level ?? 1} · ${esc(pub.honor_name || 'STANDARD')}</b>
+            <span>Faollik seriyasi</span><b>${pub.streak_days ?? 0} kun (rekord: ${pub.best_streak ?? 0})</b>
+          </div>
+        ` : `<div style="font-size:12.5px;color:var(--fg-50)">Kawaii ID maʼlumotlari yuklanmoqda…</div>`}
+      </div>
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Mavsumiy Reyting</div>
+        ${r ? `
+          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px">
+            <span style="font-family:var(--display);font-size:18px;font-weight:700">${esc(r.display_label || r.display_rank || r.label || '')}</span>
+            <span style="font-family:var(--mono);font-size:12px;color:var(--p)">${esc(r.label || '')}</span>
+          </div>
+          ${r.next_xp ? `
+            <div class="xp-bar"><div class="xp-fill" style="width:${rankPct}%"></div></div>
+            <div style="font-family:var(--mono);font-size:11px;color:var(--fg-50);margin-top:6px">Keyingi daraja (${esc(r.next_label || '')}): ${r.season_xp ?? 0} / ${r.next_xp} XP</div>
+          ` : ''}
+          <div class="prof-kv" style="margin-top:12px">
+            <span>Mavsum</span><b>#${r.season_id ?? 1}</b>
+            <span>Honor ball</span><b>${pub.honor_points ?? 0}</b>
+            <span>Holat</span><b>${pub.online ? 'Onlayn' : 'Desktop ilova'}</b>
+          </div>
+        ` : `<div style="font-size:12.5px;color:var(--fg-50)">Reyting maʼlumotlari yuklanmoqda…</div>`}
+      </div>
+    </div>` : ''}
+
+    <div class="prof-grid-2">
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Eng koʻp tinglanganlar</div>
+        ${topTracks.length ? `
+          <div class="prof-top-list">
+            ${topTracks.map((x, idx) => `
+              <div class="prof-top-row" data-tid="${esc(x.tr.id)}">
+                <span class="prof-top-idx">${idx + 1}</span>
+                <img class="song-cov" src="${absUrl(x.tr.cover)}" alt="" style="width:36px;height:36px">
+                <div class="song-info">
+                  <div class="song-t">${esc(x.tr.title)}</div>
+                  <div class="song-a">${esc(x.tr.artist)}</div>
+                </div>
+                <span class="prof-top-cnt">${x.plays}×</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<div style="font-size:12.5px;color:var(--fg-50)">Hozircha tinglangan qoʻshiqlar yoʻq</div>`}
+      </div>
+
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Stansiyalar boʻyicha</div>
+        <div class="st-bars">
+          ${[['jpop', 'J-POP FM'], ['ost', 'OST FM'], ['riot', 'RIOT FM']].map(([k, lbl]) => {
+            const pct = Math.round((stCounts[k] / stTotal) * 100);
+            return `
+              <div class="st-bar-row">
+                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+                  <span style="font-weight:700">${lbl}</span>
+                  <span style="font-family:var(--mono);color:var(--fg-50)">${pct}%</span>
+                </div>
+                <div class="st-bar-track"><div class="st-bar-fill" style="width:${pct}%"></div></div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        ${topArtists.length ? `
+          <div class="sec-h" style="margin:18px 0 10px">Sevimli ijrochilar</div>
+          <div class="prof-ar-grid">
+            ${topArtists.map(({ name, cnt, ar }) => `
+              <button type="button" class="prof-ar-chip" ${ar ? `data-ar="${esc(ar.id)}"` : ''}>
+                <div class="prof-ar-pic" style="${ar ? `background-image:url('${absUrl(ar.picture || ar.photo || ar.image)}')` : ''}"></div>
+                <span class="prof-ar-name">${esc(name)}</span>
+                <span class="prof-ar-cnt">${cnt}×</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
       </div>
     </div>
   `;
 
   $('#btnLogin', root)?.addEventListener('click', kidLogin);
+  $('#btnOpenKid', root)?.addEventListener('click', () => {
+    invoke('open_external_url', { url: `https://id.kawaii.uz/u/${a.username}` });
+  });
   $('#btnLogout', root)?.addEventListener('click', async () => {
     try { const id = chatId(); await invoke('kid_api', { path: '/auth/logout', token: kid.token || '', uid: id.uid, key: id.key, body: null }); } catch {}
-    kid.token = null; kid.acc = null;
+    kid.token = null; kid.acc = null; kid.pub = null;
     store.set('kidToken', null); store.set('kidAcc', null);
     updateAccountUI();
   });
 
-  if (a?.username) {
+  $$('[data-tid]', root).forEach((el) => el.addEventListener('click', () => {
+    const tr = tracks.get(el.dataset.tid);
+    if (tr) playPick(tr, topTracks.map((x) => x.tr));
+  }));
+  $$('[data-ar]', root).forEach((el) => el.addEventListener('click', () => {
+    S.libPage = 'ar:' + el.dataset.ar;
+    switchView('library');
+  }));
+
+  if (a?.username && !skipFetch) {
     try {
       const [st, txt] = await invoke('kid_public', { username: a.username });
       if (st === 200) {
-        const pub = JSON.parse(txt);
-        const r = pub.rank;
-        if (r && $('#profRank', root)) {
-          $('#profRank', root).textContent = `LEVEL ${pub.level || 1} · ${r.display_label || r.display_rank || ''}`;
-        }
+        kid.pub = JSON.parse(txt);
+        if (S.view === 'profile') renderProfile(true);
       }
     } catch {}
   }
@@ -1555,9 +1735,9 @@ function renderSettings() {
           <div class="set-d">Yaponiya va anime uslubidagi fonni tanlang</div>
         </div>
         <div class="scene-grid">
-          ${SCENE_THEMES.map(([id, name, sub, thumb]) => `
+          ${SCENE_THEMES.map(([id, name, sub, thumb, isAnim]) => `
             <button type="button" class="scene-card ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
-              <div class="scene-thumb" style="background-image:url('${thumb}')"></div>
+              <div class="scene-thumb" style="background-image:url('${thumb}')">${isAnim ? '<span class="scene-badge">ANIM</span>' : ''}</div>
               <div class="scene-name">${name}</div>
               <div class="scene-sub">${sub}</div>
             </button>

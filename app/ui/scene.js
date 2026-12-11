@@ -10,13 +10,19 @@ window.KawaiiScene = (() => {
 
   let mode = 'live'; // 'live' | 'auto' | 'sunset' | 'night' | 'day' | 'clouds' | 'off'
   let weather = 'clear'; // 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog'
-  let sceneId = 'kamakura'; // 'kamakura' | 'miku' | 'castle' | 'sakura' | 'kyoto' | 'japan' | 'tokyo' | 'custom'
+  let sceneId = 'kamakura';
   let dotMatrix = true;
   let dark = true;
   let t = 8;
   let lastDraw = 0;
 
-  const SCENE_NUM = { kamakura: 0, miku: 1, castle: 2, sakura: 3, kyoto: 4, japan: 5, tokyo: 6, custom: 7 };
+  const SCENE_NUM = { kamakura: 0, cat: 1, sakura: 2, drive: 3, river: 4, miku: 5, castle: 6, kyoto: 7, japan: 8, tokyo: 9, custom: 10 };
+  const VIDEO_SCENES = {
+    cat: 'assets/scene-cat-anim.mp4',
+    sakura: 'assets/scene-sakura-anim.mp4',
+    drive: 'assets/scene-cyber-drive.mp4',
+    river: 'assets/scene-kyoto-anim.mp4',
+  };
 
   if (!gl) {
     const ctx2 = cv.getContext('2d');
@@ -170,24 +176,20 @@ window.KawaiiScene = (() => {
         }
       } else {
         vec2 suv = uv;
-        if (uSceneId > 2.5 && uSceneId < 3.5) {
-          // Sakura Pixel bottom water reflection shimmer
-          float pondMask = smoothstep(0.84, 0.92, uv.y);
-          suv.x += sin(uv.y * 130.0 + uTime * 1.8) * 0.0014 * pondMask;
-        }
-
         col = texture2D(uTexSingle, suv).rgb;
 
         // Gentle time-of-day grading
         vec3 dayTint = vec3(1.06, 1.05, 1.04);
         vec3 sunTint = vec3(1.08, 0.96, 0.90);
-        float isNightNative = step(0.5, uSceneId) * step(uSceneId, 2.5) + step(3.5, uSceneId) * step(uSceneId, 6.5);
-        vec3 nightTint = mix(vec3(0.76, 0.80, 0.96), vec3(0.96, 0.98, 1.04), isNightNative);
+        float isNightNative = (step(0.5, uSceneId) * step(uSceneId, 1.5))
+          + (step(2.5, uSceneId) * step(uSceneId, 3.5))
+          + (step(4.5, uSceneId) * step(uSceneId, 9.5));
+        vec3 nightTint = mix(vec3(0.78, 0.82, 0.96), vec3(0.96, 0.98, 1.04), isNightNative);
         col *= (dayTint * uWeights.x + sunTint * uWeights.y + nightTint * uWeights.z);
 
-        // Theme-specific ambient GPU particles (when not snowing)
+        // Theme-specific ambient GPU particles only on static scenes (when not snowing)
         if (uWeather.y < 0.5) {
-          if (uSceneId < 1.5) {
+          if (uSceneId > 4.5 && uSceneId < 5.5) {
             // Hatsune Miku: 12 rising turquoise & magenta sparkles + subtle breathing pulse
             float pulse = 0.96 + 0.06 * sin(uTime * 1.4);
             col *= pulse;
@@ -199,16 +201,7 @@ window.KawaiiScene = (() => {
               vec3 hCol = mod(fk, 2.0) < 0.5 ? vec3(0.22, 0.92, 0.88) : vec3(1.0, 0.34, 0.74);
               col += hCol * exp(-dl * 110.0) * 0.65;
             }
-          } else if (uSceneId > 2.5 && uSceneId < 3.5) {
-            // Sakura Pixel: 14 gently drifting soft pink petals
-            for (int k = 0; k < 14; k++) {
-              float fk = float(k);
-              float px = fract(hash(vec2(fk, 21.0)) + uTime * (0.024 + hash(vec2(fk, 22.0)) * 0.016) + sin(uTime * 0.8 + fk) * 0.025);
-              float py = fract(hash(vec2(fk, 23.0)) + uTime * (0.020 + hash(vec2(fk, 24.0)) * 0.015));
-              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
-              col += vec3(1.0, 0.72, 0.84) * smoothstep(0.007, 0.0015, dl) * 0.75;
-            }
-          } else if (uSceneId > 3.5 && uSceneId < 6.5) {
+          } else if (uSceneId > 6.5 && uSceneId < 9.5) {
             // Kyoto / Japan / Tokyo: 10 soft warm amber & cyan bokeh motes
             for (int k = 0; k < 10; k++) {
               float fk = float(k);
@@ -348,11 +341,50 @@ window.KawaiiScene = (() => {
   const texNight = loadTex(1, 'assets/scene-night.webp', 'assets/scene-sunset.webp');
   const texDay = loadTex(2, 'assets/scene-day.webp', 'assets/scene-sunset.webp');
   const extraTex = {};
+  const videoEls = {};
+  const videoTex = {};
   let customTex = null;
   let lastCustomUrl = '';
 
+  function ensureVideoScene(id) {
+    if (!VIDEO_SCENES[id] || videoEls[id]) return;
+    const vid = document.createElement('video');
+    vid.muted = true;
+    vid.loop = true;
+    vid.autoplay = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    vid.src = VIDEO_SCENES[id];
+    videoEls[id] = vid;
+
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([14, 14, 20, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    videoTex[id] = tex;
+  }
+
+  function syncVideoPlayback() {
+    const active = mode !== 'clouds' && mode !== 'off';
+    for (const [id, vid] of Object.entries(videoEls)) {
+      if (active && id === sceneId) {
+        vid.play().catch(() => {});
+      } else if (!vid.paused) {
+        vid.pause();
+      }
+    }
+  }
+
   function ensureSceneTex(id) {
     if (id === 'kamakura' || id === 'custom') return;
+    if (VIDEO_SCENES[id]) {
+      ensureVideoScene(id);
+      return;
+    }
     if (!extraTex[id]) {
       extraTex[id] = loadTex(3, `assets/scene-${id}.webp`, 'assets/scene-sunset.webp');
     }
@@ -447,8 +479,16 @@ window.KawaiiScene = (() => {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, texDay);
     gl.activeTexture(gl.TEXTURE3);
-    const singleTex = sceneId === 'custom' ? (customTex || texSunset) : (extraTex[sceneId] || texSunset);
-    gl.bindTexture(gl.TEXTURE_2D, singleTex);
+    if (VIDEO_SCENES[sceneId] && videoTex[sceneId]) {
+      gl.bindTexture(gl.TEXTURE_2D, videoTex[sceneId]);
+      const vid = videoEls[sceneId];
+      if (vid && vid.readyState >= 2) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, vid);
+      }
+    } else {
+      const singleTex = sceneId === 'custom' ? (customTex || texSunset) : (extraTex[sceneId] || texSunset);
+      gl.bindTexture(gl.TEXTURE_2D, singleTex);
+    }
 
     gl.uniform2f(uRes, cv.width, cv.height);
     gl.uniform3f(uWeights, w[0], w[1], w[2]);
@@ -474,6 +514,7 @@ window.KawaiiScene = (() => {
       mode = m || 'live';
       const active = mode !== 'clouds' && mode !== 'off';
       cv.style.display = active ? 'block' : 'none';
+      syncVideoPlayback();
       if (active) render(performance.now(), true);
     },
     setTheme(d) { dark = !!d; },
@@ -489,6 +530,7 @@ window.KawaiiScene = (() => {
       if (id === 'cyber') id = 'miku';
       sceneId = SCENE_NUM[id] != null ? id : 'kamakura';
       ensureSceneTex(sceneId);
+      syncVideoPlayback();
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
     setCustomImage(dataUrl) {
