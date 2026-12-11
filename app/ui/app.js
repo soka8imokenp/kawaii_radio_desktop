@@ -36,8 +36,11 @@ if (!localStorage.getItem('kr2.migrated')) {
 
 const S = {
   theme: store.get('theme', 'dark'),
+  accent: store.get('accent', 'radio'),
   sceneTheme: store.get('sceneTheme', 'kamakura') === 'cyber' ? 'miku' : store.get('sceneTheme', 'kamakura'),
+  sceneFilter: 'all',
   customSceneImg: store.get('customSceneImg', ''),
+  customVideoUrl: '',
   sceneMode: store.get('sceneMode', 'live'),
   weatherOverride: store.get('weatherOverride', 'auto'),
   dotMatrix: store.get('dotMatrix', true),
@@ -69,14 +72,33 @@ const STATIONS = [
   { id: 'riot', name: 'RIOT FM', sub: 'League of Legends, Arcane, Valorant' },
 ];
 
-/* ───────────── Theme, Scene, Weather, Clouds & Window Chrome */
+/* ───────────── Theme, Accent, Scene, Weather, Clouds & Window Chrome */
+const ACCENT_THEMES = [
+  { id: 'radio', name: 'Radio', sub: 'J-pop va OST', hex: '#FF9F40', hi: '#FFB570', rgb: [255, 159, 64] },
+  { id: 'anime', name: 'Anime', sub: 'Kawaii Anime', hex: '#8A60C2', hi: '#A37AD8', rgb: [138, 96, 194] },
+  { id: 'manga', name: 'Manga', sub: 'Oʻzbekcha manga', hex: '#FF5C8A', hi: '#FF82A6', rgb: [255, 92, 138] },
+  { id: 'wiki',  name: 'Wiki',  sub: 'Ensiklopediya', hex: '#2FC6A8', hi: '#52DBC0', rgb: [47, 198, 168] },
+  { id: 'id',    name: 'ID',    sub: 'Yagona akkaunt', hex: '#4D8DFF', hi: '#75A8FF', rgb: [77, 141, 255] },
+  { id: 'mono',  name: 'Servis', sub: 'Monoxrom oq', hex: '#E8E8EE', hi: '#FFFFFF', rgb: [232, 232, 238] },
+];
+
+function currentAccent() {
+  return ACCENT_THEMES.find((a) => a.id === S.accent) || ACCENT_THEMES[0];
+}
+
 const SCENE_THEMES = [
   ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp', false],
   ['cat', 'Yulduzli tun', 'Jonli piksel-art · Mushuk', 'assets/scene-cat-anim.webp', true],
-  ['sakura', 'Sakura Poyezd', 'Jonli piksel-art · Sakura', 'assets/scene-sakura.webp', true],
+  ['sakura', 'Sakura Poyezd', 'Jonli piksel-art · Poyezd', 'assets/scene-sakura.webp', true],
+  ['lane', 'Tokio koʻchasi', 'Jonli poyezd · Waneella', 'assets/scene-pink-lane.webp', true],
+  ['walk', 'Qorli Kiber', 'Jonli piksel · Kirokaze', 'assets/scene-night-walk.webp', true],
+  ['rush', 'Tungi trassa', 'Jonli anime mashina', 'assets/scene-night-drive.webp', true],
+  ['city', 'Megapolis', 'Jonli poyezdlar · Quyosh', 'assets/scene-pixel-city.webp', true],
   ['drive', 'Kiber Yoʻl', 'Jonli neon shahar', 'assets/scene-cyber-drive.webp', true],
   ['river', 'Kioto Uyi', 'Jonli daryo va daraxtlar', 'assets/scene-kyoto-anim.webp', true],
+  ['miku_live', 'Miku Live', 'Jonli vokaloid sahna', 'assets/scene-miku-live.webp', true],
   ['miku', 'Hatsune Miku', 'Neon vokaloid · MikuPic', 'assets/scene-miku.webp', false],
+  ['teto', 'Kasane Teto', 'Vokaloid · Ruby', 'assets/scene-teto.webp', false],
   ['castle', 'Howl Qalʼasi', 'Studio Ghibli · Qalʼa', 'assets/scene-castle.webp', false],
   ['kyoto', 'Kioto koʻchasi', 'Qorli anʼanaviy koʻcha', 'assets/scene-kyoto.webp', false],
   ['japan', 'Yaponiya tomlari', 'Binafsha anime shahar', 'assets/scene-japan.webp', false],
@@ -123,11 +145,20 @@ function applyTheme() {
   const isDark = S.theme !== 'light';
   document.documentElement.classList.toggle('light', !isDark);
   document.documentElement.classList.toggle('dark', isDark);
+
+  const ac = currentAccent();
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--p', ac.hex);
+  rootStyle.setProperty('--p-hi', ac.hi);
+  rootStyle.setProperty('--p-10', `rgba(${ac.rgb.join(',')}, 0.14)`);
+  rootStyle.setProperty('--p-25', `rgba(${ac.rgb.join(',')}, 0.28)`);
+
   const useClouds = S.sceneMode === 'clouds' && S.clouds;
   window.KawaiiClouds?.setTheme(isDark);
   window.KawaiiClouds?.setEnabled(useClouds);
   window.KawaiiScene?.setTheme(isDark);
-  if (S.customSceneImg) window.KawaiiScene?.setCustomImage(S.customSceneImg);
+  if (S.customVideoUrl) window.KawaiiScene?.setCustomVideo(S.customVideoUrl);
+  else if (S.customSceneImg) window.KawaiiScene?.setCustomImage(S.customSceneImg);
   window.KawaiiScene?.setScene(S.sceneTheme);
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setDotMatrix(S.dotMatrix);
@@ -1589,9 +1620,21 @@ async function renderProfile(skipFetch = false) {
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-v">${fmtDurLong(listenedSec)}</div><div class="stat-k">Tinglangan vaqt</div></div>
           <div class="stat-card"><div class="stat-v">${songs}</div><div class="stat-k">Qoʻshiqlar</div></div>
-          <div class="stat-card"><div class="stat-v">${S.liked.size}</div><div class="stat-k">Sevimlilar</div></div>
-          <div class="stat-card"><div class="stat-v">${S.playlists.length}</div><div class="stat-k">Pleylistlar</div></div>
+          <button type="button" class="stat-card is-click" id="profFavBtn"><div class="stat-v">${S.liked.size}</div><div class="stat-k">Sevimlilar ›</div></button>
+          <button type="button" class="stat-card is-click" id="profPlBtn"><div class="stat-v">${S.playlists.length}</div><div class="stat-k">Pleylistlar ›</div></button>
         </div>
+
+        ${cur?.track ? `
+          <div class="prof-now" id="profNowCard">
+            <img class="song-cov" src="${absUrl(cur.track.coverArt)}" alt="" style="width:42px;height:42px">
+            <div class="song-info">
+              <div class="prof-now-tag">${S.mode === 'pick' ? 'TANLOV' : (STATIONS.find((x) => x.id === S.station)?.name || 'EFIR')} · ${S.playing ? 'HOZIR IJRODA' : 'PAUZA'}</div>
+              <div class="song-t">${esc(cur.track.title)}</div>
+              <div class="song-a">${esc(cur.track.artist)}</div>
+            </div>
+            <span class="btn-ghost" style="font-size:11.5px;padding:6px 10px">Efirga ›</span>
+          </div>
+        ` : ''}
       </div>
     </div>
 
@@ -1640,7 +1683,7 @@ async function renderProfile(skipFetch = false) {
             ${topTracks.map((x, idx) => `
               <div class="prof-top-row" data-tid="${esc(x.tr.id)}">
                 <span class="prof-top-idx">${idx + 1}</span>
-                <img class="song-cov" src="${absUrl(x.tr.cover)}" alt="" style="width:36px;height:36px">
+                <img class="song-cov" src="${absUrl(x.tr.coverArt)}" alt="" style="width:36px;height:36px">
                 <div class="song-info">
                   <div class="song-t">${esc(x.tr.title)}</div>
                   <div class="song-a">${esc(x.tr.artist)}</div>
@@ -1671,13 +1714,15 @@ async function renderProfile(skipFetch = false) {
         ${topArtists.length ? `
           <div class="sec-h" style="margin:18px 0 10px">Sevimli ijrochilar</div>
           <div class="prof-ar-grid">
-            ${topArtists.map(({ name, cnt, ar }) => `
+            ${topArtists.map(({ name, cnt, ar }) => {
+              const pic = ar ? absUrl(ar.picture || ar.photo || ar.image) : '';
+              return `
               <button type="button" class="prof-ar-chip" ${ar ? `data-ar="${esc(ar.id)}"` : ''}>
-                <div class="prof-ar-pic" style="${ar ? `background-image:url('${absUrl(ar.picture || ar.photo || ar.image)}')` : ''}"></div>
+                <div class="prof-ar-pic" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((name[0] || 'K').toUpperCase())}</div>
                 <span class="prof-ar-name">${esc(name)}</span>
                 <span class="prof-ar-cnt">${cnt}×</span>
-              </button>
-            `).join('')}
+              </button>`;
+            }).join('')}
           </div>
         ` : ''}
       </div>
@@ -1688,6 +1733,9 @@ async function renderProfile(skipFetch = false) {
   $('#btnOpenKid', root)?.addEventListener('click', () => {
     invoke('open_external_url', { url: `https://id.kawaii.uz/u/${a.username}` });
   });
+  $('#profFavBtn', root)?.addEventListener('click', () => { S.libPage = 'liked'; switchView('library'); });
+  $('#profPlBtn', root)?.addEventListener('click', () => { S.libPage = null; switchView('library'); });
+  $('#profNowCard', root)?.addEventListener('click', () => switchView('efir'));
   $('#btnLogout', root)?.addEventListener('click', async () => {
     try { const id = chatId(); await invoke('kid_api', { path: '/auth/logout', token: kid.token || '', uid: id.uid, key: id.key, body: null }); } catch {}
     kid.token = null; kid.acc = null; kid.pub = null;
@@ -1721,6 +1769,10 @@ function renderSettings() {
     ? `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`
     : 'Joylashuv aniqlanmoqda…';
 
+  const shownScenes = SCENE_THEMES.filter(([, , , , isAnim]) => (
+    S.sceneFilter === 'all' || (S.sceneFilter === 'anim' ? isAnim : !isAnim)
+  ));
+
   root.innerHTML = `
     <div class="pg-head">
       <div>
@@ -1728,14 +1780,42 @@ function renderSettings() {
         <div class="pg-sub">Kawaii Radio Desktop v${VERSION} (redesign-v2)</div>
       </div>
     </div>
+
     <div class="card-box">
-      <div class="scene-block">
+      <div class="set-head">
         <div>
-          <div class="set-t">Sahna mavzusi</div>
-          <div class="set-d">Yaponiya va anime uslubidagi fonni tanlang</div>
+          <div class="set-t">Ilova rangi (Kawaii Ecosystem)</div>
+          <div class="set-d">Kawaii ekotizimidagi servislar rangini tanlang</div>
+        </div>
+      </div>
+      <div class="accent-grid">
+        ${ACCENT_THEMES.map((ac) => `
+          <button type="button" class="accent-card ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}">
+            <span class="accent-dot" style="background:${ac.hex};box-shadow:0 0 12px ${ac.hex}88"></span>
+            <div style="min-width:0">
+              <div class="accent-name">${ac.name}</div>
+              <div class="accent-sub">${ac.sub}</div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="card-box">
+      <div class="scene-block" style="border-bottom:0;padding-bottom:0">
+        <div class="set-head">
+          <div>
+            <div class="set-t">Sahna mavzusi</div>
+            <div class="set-d">Jonli piksel-art animatsiyalar, vokaloidlar va anime manzaralari</div>
+          </div>
+          <div class="set-tabs">
+            ${[['all', 'Barchasi'], ['anim', 'Jonli (ANIM)'], ['static', 'Statik']].map(([k, lbl]) => `
+              <button type="button" class="f-pill ${S.sceneFilter === k ? 'is-on' : ''}" data-sf="${k}">${lbl}</button>
+            `).join('')}
+          </div>
         </div>
         <div class="scene-grid">
-          ${SCENE_THEMES.map(([id, name, sub, thumb, isAnim]) => `
+          ${shownScenes.map(([id, name, sub, thumb, isAnim]) => `
             <button type="button" class="scene-card ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
               <div class="scene-thumb" style="background-image:url('${thumb}')">${isAnim ? '<span class="scene-badge">ANIM</span>' : ''}</div>
               <div class="scene-name">${name}</div>
@@ -1743,15 +1823,21 @@ function renderSettings() {
             </button>
           `).join('')}
           <button type="button" class="scene-card ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
-            ${S.customSceneImg
-              ? `<div class="scene-thumb" style="background-image:url('${S.customSceneImg}')"></div>`
-              : `<div class="scene-thumb is-add">+</div>`}
-            <div class="scene-name">Oʻz rasmingiz</div>
-            <div class="scene-sub">${S.customSceneImg ? 'Boshqa rasm yuklash' : 'Kompyuterdan rasm tanlash'}</div>
+            ${S.customVideoUrl
+              ? `<div class="scene-thumb is-add"><span class="scene-badge">VIDEO</span>▶</div>`
+              : S.customSceneImg
+                ? `<div class="scene-thumb" style="background-image:url('${S.customSceneImg}')"></div>`
+                : `<div class="scene-thumb is-add">+</div>`}
+            <div class="scene-name">Oʻz rasmingiz / video</div>
+            <div class="scene-sub">${(S.customSceneImg || S.customVideoUrl) ? 'Boshqa fayl yuklash' : 'Rasm yoki MP4/WebM tanlang'}</div>
           </button>
         </div>
-        <input type="file" id="inpCustomScene" accept="image/*" hidden>
+        <input type="file" id="inpCustomScene" accept="image/*,video/mp4,video/webm" hidden>
       </div>
+    </div>
+
+    <div class="card-box">
+      <div class="sec-h" style="margin-top:0">Atmosfera va ob-havo</div>
       <div class="set-row">
         <div>
           <div class="set-t">Fon sahnasi va vaqt</div>
@@ -1782,23 +1868,36 @@ function renderSettings() {
         <div><div class="set-t">Piksel bulutlar</div><div class="set-d">«Bulut» fon rejimida jonli bulutlar</div></div>
         <button type="button" class="switch ${S.clouds ? 'is-on' : ''}" id="setClouds"></button>
       </div>
-      <div class="set-row">
+    </div>
+
+    <div class="card-box">
+      <div class="set-row" style="padding-top:0">
         <div><div class="set-t">Uyqu taymeri</div><div class="set-d" id="sleepSub">${S.sleepUntil ? 'Faol' : 'Oʻchirilgan'}</div></div>
         <div style="display:flex;gap:6px">
           ${[0, 15, 30, 60].map((m) => `<button type="button" class="f-pill" data-sleep="${m}">${m === 0 ? "O'chirish" : m + ' daq'}</button>`).join('')}
         </div>
       </div>
-    </div>
-    <div class="card-box">
-      <div class="sec-h" style="margin-top:0">Tezkor tugmalar</div>
-      <div class="set-row"><span class="set-t">Ijro / Pauza</span><span class="chip">Space</span></div>
-      <div class="set-row"><span class="set-t">Stansiyalar (J-POP / OST / RIOT)</span><span class="chip">1 · 2 · 3</span></div>
-      <div class="set-row"><span class="set-t">Ovoz balandligi / Oʻchirish</span><span class="chip">↑ · ↓ · M</span></div>
-      <div class="set-row"><span class="set-t">Zen rejim / Sevimli / Qidiruv</span><span class="chip">Z · L · Ctrl+K</span></div>
-      <div class="set-row"><span class="set-t">Toʻliq ekran</span><span class="chip">F11</span></div>
+      <div class="sec-h" style="margin:14px 0 10px">Tezkor tugmalar</div>
+      <div class="hk-grid">
+        <div class="hk-item"><span>Ijro / Pauza</span><span class="chip">Space</span></div>
+        <div class="hk-item"><span>Stansiyalar</span><span class="chip">1 · 2 · 3</span></div>
+        <div class="hk-item"><span>Ovoz / Oʻchirish</span><span class="chip">↑ · ↓ · M</span></div>
+        <div class="hk-item"><span>Zen / Sevimli / Qidiruv</span><span class="chip">Z · L · Ctrl+K</span></div>
+        <div class="hk-item"><span>Toʻliq ekran</span><span class="chip">F11</span></div>
+      </div>
     </div>
   `;
 
+  $$('[data-ac]', root).forEach((b) => b.addEventListener('click', () => {
+    S.accent = b.dataset.ac;
+    store.set('accent', S.accent);
+    applyTheme();
+    renderSettings();
+  }));
+  $$('[data-sf]', root).forEach((b) => b.addEventListener('click', () => {
+    S.sceneFilter = b.dataset.sf;
+    renderSettings();
+  }));
   $$('[data-st]', root).forEach((b) => b.addEventListener('click', () => {
     S.sceneTheme = b.dataset.st;
     store.set('sceneTheme', S.sceneTheme);
@@ -1811,7 +1910,7 @@ function renderSettings() {
   }));
   const inpCustom = $('#inpCustomScene', root);
   $('#btnCustomScene', root)?.addEventListener('click', () => {
-    if (S.customSceneImg && S.sceneTheme !== 'custom') {
+    if ((S.customSceneImg || S.customVideoUrl) && S.sceneTheme !== 'custom') {
       S.sceneTheme = 'custom';
       store.set('sceneTheme', S.sceneTheme);
       if (S.sceneMode === 'clouds' || S.sceneMode === 'off') {
@@ -1827,6 +1926,19 @@ function renderSettings() {
   inpCustom?.addEventListener('change', () => {
     const file = inpCustom.files?.[0];
     if (!file) return;
+    if (file.type.startsWith('video/')) {
+      if (S.customVideoUrl) URL.revokeObjectURL(S.customVideoUrl);
+      S.customVideoUrl = URL.createObjectURL(file);
+      S.sceneTheme = 'custom';
+      store.set('sceneTheme', 'custom');
+      if (S.sceneMode === 'clouds' || S.sceneMode === 'off') {
+        S.sceneMode = 'live';
+        store.set('sceneMode', S.sceneMode);
+      }
+      applyTheme();
+      renderSettings();
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
@@ -1838,6 +1950,7 @@ function renderSettings() {
         cv.width = w; cv.height = h;
         cv.getContext('2d').drawImage(img, 0, 0, w, h);
         const dataUrl = cv.toDataURL('image/jpeg', 0.85);
+        S.customVideoUrl = '';
         S.customSceneImg = dataUrl;
         store.set('customSceneImg', dataUrl);
         S.sceneTheme = 'custom';
@@ -1939,10 +2052,11 @@ function frame(now) {
   $('#posTime').textContent = fmtTime(pos);
   $('#durTime').textContent = fmtTime(dur);
 
-  vinyl.setState({ playing: S.playing, progress: pct, dark: isDark });
+  const ac = currentAccent();
+  vinyl.setState({ playing: S.playing, progress: pct, dark: isDark, accentHex: ac.hex, accentRgb: ac.rgb });
   vinyl.render(now);
 
-  pixelBar.setState({ progress: pct, playing: S.playing, dark: isDark, seekable: S.mode === 'pick' });
+  pixelBar.setState({ progress: pct, playing: S.playing, dark: isDark, seekable: S.mode === 'pick', accentRgb: ac.rgb });
   pixelBar.render(now);
 
   updateLyricHighlight(pos);

@@ -16,12 +16,21 @@ window.KawaiiScene = (() => {
   let t = 8;
   let lastDraw = 0;
 
-  const SCENE_NUM = { kamakura: 0, cat: 1, sakura: 2, drive: 3, river: 4, miku: 5, castle: 6, kyoto: 7, japan: 8, tokyo: 9, custom: 10 };
+  const SCENE_NUM = {
+    kamakura: 0, cat: 1, sakura: 2, lane: 3, walk: 4, rush: 5, city: 6,
+    drive: 7, river: 8, miku_live: 9, miku: 10, teto: 11, castle: 12,
+    kyoto: 13, japan: 14, tokyo: 15, custom: 16,
+  };
   const VIDEO_SCENES = {
     cat: 'assets/scene-cat-anim.mp4',
     sakura: 'assets/scene-sakura-anim.mp4',
+    lane: 'assets/scene-pink-lane.mp4',
+    walk: 'assets/scene-night-walk.mp4',
+    rush: 'assets/scene-night-drive.mp4',
+    city: 'assets/scene-pixel-city.mp4',
     drive: 'assets/scene-cyber-drive.mp4',
     river: 'assets/scene-kyoto-anim.mp4',
+    miku_live: 'assets/scene-miku-live.mp4',
   };
 
   if (!gl) {
@@ -42,6 +51,7 @@ window.KawaiiScene = (() => {
       setWeather(w) { weather = w || 'clear'; },
       setScene(s) { sceneId = s || 'kamakura'; },
       setCustomImage() {},
+      setCustomVideo() {},
     };
   }
 
@@ -182,14 +192,15 @@ window.KawaiiScene = (() => {
         vec3 dayTint = vec3(1.06, 1.05, 1.04);
         vec3 sunTint = vec3(1.08, 0.96, 0.90);
         float isNightNative = (step(0.5, uSceneId) * step(uSceneId, 1.5))
-          + (step(2.5, uSceneId) * step(uSceneId, 3.5))
-          + (step(4.5, uSceneId) * step(uSceneId, 9.5));
+          + (step(2.5, uSceneId) * step(uSceneId, 7.5))
+          + (step(8.5, uSceneId) * step(uSceneId, 10.5))
+          + (step(11.5, uSceneId) * step(uSceneId, 15.5));
         vec3 nightTint = mix(vec3(0.78, 0.82, 0.96), vec3(0.96, 0.98, 1.04), isNightNative);
         col *= (dayTint * uWeights.x + sunTint * uWeights.y + nightTint * uWeights.z);
 
         // Theme-specific ambient GPU particles only on static scenes (when not snowing)
         if (uWeather.y < 0.5) {
-          if (uSceneId > 4.5 && uSceneId < 5.5) {
+          if (uSceneId > 9.5 && uSceneId < 10.5) {
             // Hatsune Miku: 12 rising turquoise & magenta sparkles + subtle breathing pulse
             float pulse = 0.96 + 0.06 * sin(uTime * 1.4);
             col *= pulse;
@@ -201,7 +212,19 @@ window.KawaiiScene = (() => {
               vec3 hCol = mod(fk, 2.0) < 0.5 ? vec3(0.22, 0.92, 0.88) : vec3(1.0, 0.34, 0.74);
               col += hCol * exp(-dl * 110.0) * 0.65;
             }
-          } else if (uSceneId > 6.5 && uSceneId < 9.5) {
+          } else if (uSceneId > 10.5 && uSceneId < 11.5) {
+            // Kasane Teto: 12 rising crimson-ruby & pink sparkles + gentle pulse
+            float pulse = 0.96 + 0.05 * sin(uTime * 1.6);
+            col *= pulse;
+            for (int k = 0; k < 12; k++) {
+              float fk = float(k);
+              float px = fract(hash(vec2(fk, 51.0)) + sin(uTime * 0.8 + fk) * 0.018);
+              float py = fract(hash(vec2(fk, 52.0)) - uTime * (0.024 + hash(vec2(fk, 53.0)) * 0.016));
+              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+              vec3 tCol = mod(fk, 2.0) < 0.5 ? vec3(1.0, 0.24, 0.42) : vec3(1.0, 0.58, 0.72);
+              col += tCol * exp(-dl * 110.0) * 0.58;
+            }
+          } else if (uSceneId > 12.5 && uSceneId < 15.5) {
             // Kyoto / Japan / Tokyo: 10 soft warm amber & cyan bokeh motes
             for (int k = 0; k < 10; k++) {
               float fk = float(k);
@@ -345,6 +368,10 @@ window.KawaiiScene = (() => {
   const videoTex = {};
   let customTex = null;
   let lastCustomUrl = '';
+  let customVideoEl = null;
+  let customVideoTex = null;
+  let customIsVideo = false;
+  let lastCustomVideoUrl = '';
 
   function ensureVideoScene(id) {
     if (!VIDEO_SCENES[id] || videoEls[id]) return;
@@ -375,6 +402,13 @@ window.KawaiiScene = (() => {
         vid.play().catch(() => {});
       } else if (!vid.paused) {
         vid.pause();
+      }
+    }
+    if (customVideoEl) {
+      if (active && sceneId === 'custom' && customIsVideo) {
+        customVideoEl.play().catch(() => {});
+      } else if (!customVideoEl.paused) {
+        customVideoEl.pause();
       }
     }
   }
@@ -479,7 +513,12 @@ window.KawaiiScene = (() => {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, texDay);
     gl.activeTexture(gl.TEXTURE3);
-    if (VIDEO_SCENES[sceneId] && videoTex[sceneId]) {
+    if (sceneId === 'custom' && customIsVideo && customVideoTex) {
+      gl.bindTexture(gl.TEXTURE_2D, customVideoTex);
+      if (customVideoEl && customVideoEl.readyState >= 2) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, customVideoEl);
+      }
+    } else if (VIDEO_SCENES[sceneId] && videoTex[sceneId]) {
       gl.bindTexture(gl.TEXTURE_2D, videoTex[sceneId]);
       const vid = videoEls[sceneId];
       if (vid && vid.readyState >= 2) {
@@ -534,9 +573,38 @@ window.KawaiiScene = (() => {
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
     setCustomImage(dataUrl) {
-      if (!dataUrl || dataUrl === lastCustomUrl) return;
+      if (!dataUrl) return;
+      customIsVideo = false;
+      syncVideoPlayback();
+      if (dataUrl === lastCustomUrl) return;
       lastCustomUrl = dataUrl;
       customTex = loadTex(3, dataUrl, 'assets/scene-sunset.webp');
+      if (sceneId === 'custom' && mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
+    },
+    setCustomVideo(url) {
+      if (!url) return;
+      customIsVideo = true;
+      if (url !== lastCustomVideoUrl) {
+        lastCustomVideoUrl = url;
+        if (!customVideoEl) {
+          customVideoEl = document.createElement('video');
+          customVideoEl.muted = true;
+          customVideoEl.loop = true;
+          customVideoEl.autoplay = true;
+          customVideoEl.playsInline = true;
+          customVideoEl.preload = 'auto';
+          customVideoTex = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D, customVideoTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([14, 14, 20, 255]));
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        }
+        customVideoEl.src = url;
+      }
+      syncVideoPlayback();
       if (sceneId === 'custom' && mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
   };

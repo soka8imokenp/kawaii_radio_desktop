@@ -16,6 +16,8 @@ class VinylDisc {
     this.playing = false;
     this.progress = 0;
     this.dark = true;
+    this.accentHex = '#FF9F40';
+    this.accentRgb = [255, 159, 64];
     this.coverImg = null;
     this.prevImg = null;
     this.fade = 1;
@@ -38,10 +40,12 @@ class VinylDisc {
     im.src = url;
   }
 
-  setState({ playing, progress, dark }) {
+  setState({ playing, progress, dark, accentHex, accentRgb }) {
     this.playing = !!playing;
     if (typeof progress === 'number') this.progress = Math.max(0, Math.min(1, progress));
     if (typeof dark === 'boolean') this.dark = dark;
+    if (accentHex) this.accentHex = accentHex;
+    if (Array.isArray(accentRgb) && accentRgb.length === 3) this.accentRgb = accentRgb;
   }
 
   render(now) {
@@ -78,18 +82,19 @@ class VinylDisc {
     const at = Math.min(n - 1, Math.floor(filled));
     const emptyCol = 'rgba(255,255,255,0.12)';
 
+    const [ar, ag, ab] = this.accentRgb;
     // 1. Pixel Progress Ring
     for (let i = 0; i < n; i++) {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((2 * Math.PI * i) / n);
       if (this.progress > 0 && i === at) {
-        ctx.shadowColor = '#FF9F40';
+        ctx.shadowColor = this.accentHex;
         ctx.shadowBlur = 8;
         ctx.fillStyle = '#FFFFFF';
       } else if (i < filled) {
         const a = trailAlpha(i, filled, this.t);
-        ctx.fillStyle = `rgba(255, 159, 64, ${a.toFixed(2)})`;
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${a.toFixed(2)})`;
       } else {
         ctx.fillStyle = emptyCol;
       }
@@ -113,8 +118,8 @@ class VinylDisc {
     const rimGrad = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR, cy + discR);
     rimGrad.addColorStop(0, 'rgba(255,255,255,0.34)');
     rimGrad.addColorStop(0.35, 'rgba(255,255,255,0.06)');
-    rimGrad.addColorStop(0.7, 'rgba(255,159,64,0.12)');
-    rimGrad.addColorStop(1, 'rgba(255,159,64,0.34)');
+    rimGrad.addColorStop(0.7, `rgba(${ar},${ag},${ab},0.12)`);
+    rimGrad.addColorStop(1, `rgba(${ar},${ag},${ab},0.34)`);
     ctx.beginPath();
     ctx.arc(cx, cy, discR - 0.9, 0, Math.PI * 2);
     ctx.strokeStyle = rimGrad;
@@ -196,7 +201,7 @@ class VinylDisc {
       ctx.fill();
     };
     drawSlice(-1.05, -0.35, 'rgba(255,255,255,0.18)');
-    drawSlice(2.05, 2.75, 'rgba(255,159,64,0.20)');
+    drawSlice(2.05, 2.75, `rgba(${ar},${ag},${ab},0.20)`);
 
     // Soft top-left studio glass sheen
     const sheen = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR * 0.4, cy + discR * 0.4);
@@ -237,6 +242,7 @@ class PixelBar {
     this.playing = false;
     this.dark = true;
     this.seekable = false;
+    this.accentRgb = [255, 159, 64];
     this.t = 0;
     this.lastTs = 0;
 
@@ -256,10 +262,11 @@ class PixelBar {
     window.addEventListener('mouseup', () => { dragging = false; });
   }
 
-  setState({ progress, playing, dark, seekable }) {
+  setState({ progress, playing, dark, seekable, accentRgb }) {
     if (typeof progress === 'number') this.progress = Math.max(0, Math.min(1, progress));
     if (typeof playing === 'boolean') this.playing = playing;
     if (typeof dark === 'boolean') this.dark = dark;
+    if (Array.isArray(accentRgb) && accentRgb.length === 3) this.accentRgb = accentRgb;
     if (typeof seekable === 'boolean') {
       this.seekable = seekable;
       this.cv.style.cursor = seekable ? 'pointer' : 'default';
@@ -293,6 +300,7 @@ class PixelBar {
     const at = Math.min(cols - 1, Math.floor(filled));
     const emptyCol = 'rgba(255,255,255,0.12)';
 
+    const [ar, ag, ab] = this.accentRgb;
     for (let x = 0; x < cols; x++) {
       const px = x * (cell + dx);
       for (let y = 0; y < 2; y++) {
@@ -300,7 +308,7 @@ class PixelBar {
           ctx.fillStyle = '#FFFFFF';
         } else if (x < filled) {
           const a = trailAlpha(x + y * 0.5, filled, this.t);
-          ctx.fillStyle = `rgba(255, 159, 64, ${a.toFixed(2)})`;
+          ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${a.toFixed(2)})`;
         } else {
           ctx.fillStyle = emptyCol;
         }
