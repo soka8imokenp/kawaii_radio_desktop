@@ -3,17 +3,20 @@
 
 window.KawaiiScene = (() => {
   const cv = document.getElementById('sceneCanvas');
-  if (!cv) return { setMode() {}, setTheme() {}, setDotMatrix() {}, setWeather() {} };
+  if (!cv) return { setMode() {}, setTheme() {}, setDotMatrix() {}, setWeather() {}, setScene() {}, setCustomImage() {} };
 
   const gl = cv.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' })
     || cv.getContext('experimental-webgl', { alpha: false, antialias: false });
 
   let mode = 'live'; // 'live' | 'auto' | 'sunset' | 'night' | 'day' | 'clouds' | 'off'
   let weather = 'clear'; // 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog'
+  let sceneId = 'kamakura'; // 'kamakura' | 'sakura' | 'tokyo' | 'cyber' | 'custom'
   let dotMatrix = true;
   let dark = true;
   let t = 8;
   let lastDraw = 0;
+
+  const SCENE_NUM = { kamakura: 0, sakura: 1, tokyo: 2, cyber: 3, custom: 4 };
 
   if (!gl) {
     const ctx2 = cv.getContext('2d');
@@ -31,6 +34,8 @@ window.KawaiiScene = (() => {
       setTheme(d) { dark = !!d; },
       setDotMatrix(v) { dotMatrix = !!v; },
       setWeather(w) { weather = w || 'clear'; },
+      setScene(s) { sceneId = s || 'kamakura'; },
+      setCustomImage() {},
     };
   }
 
@@ -51,12 +56,14 @@ window.KawaiiScene = (() => {
     uniform sampler2D uTexSunset;
     uniform sampler2D uTexNight;
     uniform sampler2D uTexDay;
+    uniform sampler2D uTexSingle;
     uniform vec2 uRes;
     uniform vec3 uWeights; // x=day, y=sunset, z=night
     uniform vec4 uWeather; // x=rain, y=snow, z=storm, w=fog
     uniform float uCloudy;
     uniform float uTime;
     uniform float uDotMatrix;
+    uniform float uSceneId;
 
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -112,51 +119,110 @@ window.KawaiiScene = (() => {
     }
 
     vec3 sampleScene(vec2 uv) {
-      // Gentle ocean shimmer on horizon band
-      float seaMask = smoothstep(0.49, 0.53, uv.y) * (1.0 - smoothstep(0.59, 0.63, uv.y));
-      vec2 suv = uv;
-      suv.x += sin(uv.y * 140.0 + uTime * 2.2) * 0.0018 * seaMask;
+      vec3 col;
+      if (uSceneId < 0.5) {
+        // Gentle ocean shimmer on horizon band
+        float seaMask = smoothstep(0.49, 0.53, uv.y) * (1.0 - smoothstep(0.59, 0.63, uv.y));
+        vec2 suv = uv;
+        suv.x += sin(uv.y * 140.0 + uTime * 2.2) * 0.0018 * seaMask;
 
-      vec3 cDay = texture2D(uTexDay, suv).rgb;
-      vec3 cSun = texture2D(uTexSunset, suv).rgb;
-      vec3 cNight = texture2D(uTexNight, suv).rgb;
-      vec3 col = cDay * uWeights.x + cSun * uWeights.y + cNight * uWeights.z;
+        vec3 cDay = texture2D(uTexDay, suv).rgb;
+        vec3 cSun = texture2D(uTexSunset, suv).rgb;
+        vec3 cNight = texture2D(uTexNight, suv).rgb;
+        col = cDay * uWeights.x + cSun * uWeights.y + cNight * uWeights.z;
 
-      // Subtle animated water sparkles
-      float sp = sin(suv.x * 220.0 + uTime * 3.0) * sin(suv.y * 160.0 - uTime * 2.0);
-      col += vec3(1.0, 0.85, 0.65) * max(0.0, sp - 0.82) * 0.85 * seaMask * (1.0 - 0.6 * uWeather.x);
+        // Subtle animated water sparkles
+        float sp = sin(suv.x * 220.0 + uTime * 3.0) * sin(suv.y * 160.0 - uTime * 2.0);
+        col += vec3(1.0, 0.85, 0.65) * max(0.0, sp - 0.82) * 0.85 * seaMask * (1.0 - 0.6 * uWeather.x);
 
-      // Alternating blinking red railway crossing lamps (left & right fumikiri)
-      float blinkA = step(0.0, sin(uTime * 5.2));
-      float blinkB = 1.0 - blinkA;
-      float dL = length((uv - vec2(0.271, 0.532)) * vec2(1.77, 1.0));
-      float dR = length((uv - vec2(0.746, 0.532)) * vec2(1.77, 1.0));
-      float dusk = clamp(uWeights.y * 0.7 + uWeights.z + uWeather.z * 0.4, 0.0, 1.0);
-      col += vec3(1.0, 0.16, 0.22) * exp(-dL * 42.0) * (0.35 + 0.85 * blinkA) * dusk;
-      col += vec3(1.0, 0.16, 0.22) * exp(-dR * 42.0) * (0.35 + 0.85 * blinkB) * dusk;
+        // Alternating blinking red railway crossing lamps (left & right fumikiri)
+        float blinkA = step(0.0, sin(uTime * 5.2));
+        float blinkB = 1.0 - blinkA;
+        float dL = length((uv - vec2(0.271, 0.532)) * vec2(1.77, 1.0));
+        float dR = length((uv - vec2(0.746, 0.532)) * vec2(1.77, 1.0));
+        float dusk = clamp(uWeights.y * 0.7 + uWeights.z + uWeather.z * 0.4, 0.0, 1.0);
+        col += vec3(1.0, 0.16, 0.22) * exp(-dL * 42.0) * (0.35 + 0.85 * blinkA) * dusk;
+        col += vec3(1.0, 0.16, 0.22) * exp(-dR * 42.0) * (0.35 + 0.85 * blinkB) * dusk;
 
-      // Rising golden sea lanterns when clear/cloudy at dusk/night
-      float clearSky = 1.0 - clamp(uWeather.x + uWeather.y + uWeather.z, 0.0, 1.0);
-      if (dusk > 0.05 && clearSky > 0.2) {
-        for (int i = 0; i < 10; i++) {
-          float fi = float(i);
-          float prog = fract(uTime * (0.018 + hash(vec2(fi, 1.0)) * 0.014) + hash(vec2(fi, 2.0)));
-          float lx = 0.22 + hash(vec2(fi, 3.0)) * 0.58 + sin(uTime * 0.9 + fi) * 0.012;
-          float ly = mix(0.55, 0.08, prog);
-          float fade = sin(prog * 3.14159) * dusk * clearSky;
-          float dl = length((uv - vec2(lx, ly)) * vec2(1.77, 1.0));
-          col += vec3(1.0, 0.68, 0.28) * exp(-dl * 140.0) * fade * 0.95;
+        // Rising golden sea lanterns when clear/cloudy at dusk/night
+        float clearSky = 1.0 - clamp(uWeather.x + uWeather.y + uWeather.z, 0.0, 1.0);
+        if (dusk > 0.05 && clearSky > 0.2) {
+          for (int i = 0; i < 10; i++) {
+            float fi = float(i);
+            float prog = fract(uTime * (0.018 + hash(vec2(fi, 1.0)) * 0.014) + hash(vec2(fi, 2.0)));
+            float lx = 0.22 + hash(vec2(fi, 3.0)) * 0.58 + sin(uTime * 0.9 + fi) * 0.012;
+            float ly = mix(0.55, 0.08, prog);
+            float fade = sin(prog * 3.14159) * dusk * clearSky;
+            float dl = length((uv - vec2(lx, ly)) * vec2(1.77, 1.0));
+            col += vec3(1.0, 0.68, 0.28) * exp(-dl * 140.0) * fade * 0.95;
+          }
         }
-      }
 
-      // Drifting maple leaves (when not snowing)
-      if (uWeather.y < 0.5) {
-        for (int j = 0; j < 10; j++) {
-          float fj = float(j);
-          float px = fract(hash(vec2(fj, 10.0)) * 0.6 + uTime * (0.032 + hash(vec2(fj, 11.0)) * 0.02) + sin(uTime + fj) * 0.02);
-          float py = fract(hash(vec2(fj, 12.0)) * 0.5 + uTime * (0.028 + hash(vec2(fj, 13.0)) * 0.018));
-          float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
-          col += vec3(1.0, 0.45, 0.16) * smoothstep(0.006, 0.001, dl) * 0.72;
+        // Drifting maple leaves (when not snowing)
+        if (uWeather.y < 0.5) {
+          for (int j = 0; j < 10; j++) {
+            float fj = float(j);
+            float px = fract(hash(vec2(fj, 10.0)) * 0.6 + uTime * (0.032 + hash(vec2(fj, 11.0)) * 0.02) + sin(uTime + fj) * 0.02);
+            float py = fract(hash(vec2(fj, 12.0)) * 0.5 + uTime * (0.028 + hash(vec2(fj, 13.0)) * 0.018));
+            float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+            col += vec3(1.0, 0.45, 0.16) * smoothstep(0.006, 0.001, dl) * 0.72;
+          }
+        }
+      } else {
+        vec2 suv = uv;
+        if (uSceneId < 1.5) {
+          // Sakura pond reflection ripple
+          float pondMask = smoothstep(0.62, 0.72, uv.y);
+          suv.x += sin(uv.y * 120.0 + uTime * 1.8) * 0.0014 * pondMask;
+        } else if (uSceneId < 2.5) {
+          // Neon Tokyo wet-asphalt reflection shimmer
+          float wetMask = smoothstep(0.66, 0.76, uv.y);
+          suv.x += sin(uv.y * 150.0 + uTime * 2.4) * 0.0016 * wetMask;
+        }
+
+        col = texture2D(uTexSingle, suv).rgb;
+
+        // Gentle time-of-day grading
+        vec3 dayTint = vec3(1.06, 1.05, 1.04);
+        vec3 sunTint = vec3(1.08, 0.96, 0.90);
+        float isNightNative = step(1.5, uSceneId) * step(uSceneId, 3.5);
+        vec3 nightTint = mix(vec3(0.76, 0.80, 0.96), vec3(0.96, 0.98, 1.04), isNightNative);
+        col *= (dayTint * uWeights.x + sunTint * uWeights.y + nightTint * uWeights.z);
+
+        // Theme-specific ambient GPU particles (when not snowing)
+        if (uWeather.y < 0.5) {
+          if (uSceneId < 1.5) {
+            // Sakura: 14 gently drifting pink petals
+            for (int k = 0; k < 14; k++) {
+              float fk = float(k);
+              float px = fract(hash(vec2(fk, 21.0)) + uTime * (0.024 + hash(vec2(fk, 22.0)) * 0.016) + sin(uTime * 0.8 + fk) * 0.025);
+              float py = fract(hash(vec2(fk, 23.0)) + uTime * (0.020 + hash(vec2(fk, 24.0)) * 0.015));
+              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+              col += vec3(1.0, 0.72, 0.84) * smoothstep(0.007, 0.0015, dl) * 0.75;
+            }
+          } else if (uSceneId < 2.5) {
+            // Neon Tokyo: 10 soft warm amber & cyan bokeh motes
+            for (int k = 0; k < 10; k++) {
+              float fk = float(k);
+              float px = fract(hash(vec2(fk, 31.0)) + sin(uTime * 0.3 + fk) * 0.03);
+              float py = fract(hash(vec2(fk, 32.0)) - uTime * (0.012 + hash(vec2(fk, 33.0)) * 0.01));
+              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+              vec3 bCol = mod(fk, 2.0) < 0.5 ? vec3(1.0, 0.68, 0.28) : vec3(0.25, 0.90, 1.0);
+              col += bCol * exp(-dl * 85.0) * 0.38;
+            }
+          } else if (uSceneId < 3.5) {
+            // Cyber Stage: 12 rising turquoise & magenta holographic sparkles + gentle breathing glow
+            float pulse = 0.96 + 0.06 * sin(uTime * 1.4);
+            col *= pulse;
+            for (int k = 0; k < 12; k++) {
+              float fk = float(k);
+              float px = fract(hash(vec2(fk, 41.0)) + sin(uTime * 0.7 + fk) * 0.015);
+              float py = fract(hash(vec2(fk, 42.0)) - uTime * (0.026 + hash(vec2(fk, 43.0)) * 0.018));
+              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+              vec3 hCol = mod(fk, 2.0) < 0.5 ? vec3(0.22, 0.92, 0.88) : vec3(1.0, 0.34, 0.74);
+              col += hCol * exp(-dl * 110.0) * 0.65;
+            }
+          }
         }
       }
 
@@ -285,10 +351,21 @@ window.KawaiiScene = (() => {
   const texSunset = loadTex(0, 'assets/scene-sunset.webp');
   const texNight = loadTex(1, 'assets/scene-night.webp', 'assets/scene-sunset.webp');
   const texDay = loadTex(2, 'assets/scene-day.webp', 'assets/scene-sunset.webp');
+  const extraTex = {};
+  let customTex = null;
+  let lastCustomUrl = '';
+
+  function ensureSceneTex(id) {
+    if (id === 'kamakura' || id === 'custom') return;
+    if (!extraTex[id]) {
+      extraTex[id] = loadTex(3, `assets/scene-${id}.webp`, 'assets/scene-sunset.webp');
+    }
+  }
 
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexSunset'), 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexNight'), 1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexDay'), 2);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uTexSingle'), 3);
 
   const uRes = gl.getUniformLocation(prog, 'uRes');
   const uWeights = gl.getUniformLocation(prog, 'uWeights');
@@ -296,6 +373,7 @@ window.KawaiiScene = (() => {
   const uCloudy = gl.getUniformLocation(prog, 'uCloudy');
   const uTime = gl.getUniformLocation(prog, 'uTime');
   const uDotMatrix = gl.getUniformLocation(prog, 'uDotMatrix');
+  const uSceneId = gl.getUniformLocation(prog, 'uSceneId');
 
   const smoothstep = (e0, e1, x) => {
     const k = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -372,6 +450,9 @@ window.KawaiiScene = (() => {
     gl.bindTexture(gl.TEXTURE_2D, texNight);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, texDay);
+    gl.activeTexture(gl.TEXTURE3);
+    const singleTex = sceneId === 'custom' ? (customTex || texSunset) : (extraTex[sceneId] || texSunset);
+    gl.bindTexture(gl.TEXTURE_2D, singleTex);
 
     gl.uniform2f(uRes, cv.width, cv.height);
     gl.uniform3f(uWeights, w[0], w[1], w[2]);
@@ -379,6 +460,7 @@ window.KawaiiScene = (() => {
     gl.uniform1f(uCloudy, wCloudy);
     gl.uniform1f(uTime, t);
     gl.uniform1f(uDotMatrix, dotMatrix ? 1.0 : 0.0);
+    gl.uniform1f(uSceneId, SCENE_NUM[sceneId] || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -406,6 +488,17 @@ window.KawaiiScene = (() => {
     setWeather(kind) {
       weather = kind || 'clear';
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
+    },
+    setScene(id) {
+      sceneId = SCENE_NUM[id] != null ? id : 'kamakura';
+      ensureSceneTex(sceneId);
+      if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
+    },
+    setCustomImage(dataUrl) {
+      if (!dataUrl || dataUrl === lastCustomUrl) return;
+      lastCustomUrl = dataUrl;
+      customTex = loadTex(3, dataUrl, 'assets/scene-sunset.webp');
+      if (sceneId === 'custom' && mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
   };
 })();

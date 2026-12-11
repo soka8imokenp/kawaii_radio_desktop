@@ -36,6 +36,8 @@ if (!localStorage.getItem('kr2.migrated')) {
 
 const S = {
   theme: store.get('theme', 'dark'),
+  sceneTheme: store.get('sceneTheme', 'kamakura'),
+  customSceneImg: store.get('customSceneImg', ''),
   sceneMode: store.get('sceneMode', 'live'),
   weatherOverride: store.get('weatherOverride', 'auto'),
   dotMatrix: store.get('dotMatrix', true),
@@ -68,6 +70,13 @@ const STATIONS = [
 ];
 
 /* ───────────── Theme, Scene, Weather, Clouds & Window Chrome */
+const SCENE_THEMES = [
+  ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp'],
+  ['sakura', 'Sakura', 'Ibodatxona va gullar', 'assets/scene-sakura.webp'],
+  ['tokyo', 'Neon Tokio', 'Yomgʻirli tungi koʻcha', 'assets/scene-tokyo.webp'],
+  ['cyber', 'Kiber Sahna', 'Vokaloid neon shahar', 'assets/scene-cyber.webp'],
+];
+
 const SCENE_MODES = [
   ['live', 'Jonli'],
   ['auto', 'Avto sikl'],
@@ -112,6 +121,8 @@ function applyTheme() {
   window.KawaiiClouds?.setTheme(isDark);
   window.KawaiiClouds?.setEnabled(useClouds);
   window.KawaiiScene?.setTheme(isDark);
+  if (S.customSceneImg) window.KawaiiScene?.setCustomImage(S.customSceneImg);
+  window.KawaiiScene?.setScene(S.sceneTheme);
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setDotMatrix(S.dotMatrix);
   window.KawaiiScene?.setWeather(activeWeatherKind());
@@ -1535,6 +1546,29 @@ function renderSettings() {
       </div>
     </div>
     <div class="card-box">
+      <div class="scene-block">
+        <div>
+          <div class="set-t">Sahna mavzusi</div>
+          <div class="set-d">Yaponiya va anime uslubidagi fonni tanlang</div>
+        </div>
+        <div class="scene-grid">
+          ${SCENE_THEMES.map(([id, name, sub, thumb]) => `
+            <button type="button" class="scene-card ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
+              <div class="scene-thumb" style="background-image:url('${thumb}')"></div>
+              <div class="scene-name">${name}</div>
+              <div class="scene-sub">${sub}</div>
+            </button>
+          `).join('')}
+          <button type="button" class="scene-card ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
+            ${S.customSceneImg
+              ? `<div class="scene-thumb" style="background-image:url('${S.customSceneImg}')"></div>`
+              : `<div class="scene-thumb is-add">+</div>`}
+            <div class="scene-name">Oʻz rasmingiz</div>
+            <div class="scene-sub">${S.customSceneImg ? 'Boshqa rasm yuklash' : 'Kompyuterdan rasm tanlash'}</div>
+          </button>
+        </div>
+        <input type="file" id="inpCustomScene" accept="image/*" hidden>
+      </div>
       <div class="set-row">
         <div>
           <div class="set-t">Fon sahnasi va vaqt</div>
@@ -1582,6 +1616,60 @@ function renderSettings() {
     </div>
   `;
 
+  $$('[data-st]', root).forEach((b) => b.addEventListener('click', () => {
+    S.sceneTheme = b.dataset.st;
+    store.set('sceneTheme', S.sceneTheme);
+    if (S.sceneMode === 'clouds' || S.sceneMode === 'off') {
+      S.sceneMode = 'live';
+      store.set('sceneMode', S.sceneMode);
+    }
+    applyTheme();
+    renderSettings();
+  }));
+  const inpCustom = $('#inpCustomScene', root);
+  $('#btnCustomScene', root)?.addEventListener('click', () => {
+    if (S.customSceneImg && S.sceneTheme !== 'custom') {
+      S.sceneTheme = 'custom';
+      store.set('sceneTheme', S.sceneTheme);
+      if (S.sceneMode === 'clouds' || S.sceneMode === 'off') {
+        S.sceneMode = 'live';
+        store.set('sceneMode', S.sceneMode);
+      }
+      applyTheme();
+      renderSettings();
+    } else {
+      inpCustom?.click();
+    }
+  });
+  inpCustom?.addEventListener('change', () => {
+    const file = inpCustom.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1280 / img.width, 720 / img.height);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.85);
+        S.customSceneImg = dataUrl;
+        store.set('customSceneImg', dataUrl);
+        S.sceneTheme = 'custom';
+        store.set('sceneTheme', 'custom');
+        if (S.sceneMode === 'clouds' || S.sceneMode === 'off') {
+          S.sceneMode = 'live';
+          store.set('sceneMode', S.sceneMode);
+        }
+        applyTheme();
+        renderSettings();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
   $$('[data-sc]', root).forEach((b) => b.addEventListener('click', () => {
     S.sceneMode = b.dataset.sc;
     store.set('sceneMode', S.sceneMode);
