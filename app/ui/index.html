@@ -64,8 +64,12 @@
             <svg class="sc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div class="scene-pop" id="scenePopover" hidden>
-            <div class="sp-cap">FON SAHNASI</div>
+            <div class="sp-weather-badge" id="spWeatherBadge">Joylashuv aniqlanmoqda…</div>
+            <div class="sp-cap">VAQT VA FON</div>
             <div class="sp-grid" id="sceneGrid"></div>
+            <div class="sp-sep"></div>
+            <div class="sp-cap">OB-HAVO</div>
+            <div class="sp-grid sp-grid-3" id="weatherGrid"></div>
             <div class="sp-sep"></div>
             <div class="sp-row">
               <span>Piksel-nuqta effekti</span>
@@ -145,6 +149,12 @@
                 </div>
               </div>
 
+              <div class="progress-row">
+                <span class="mono-time" id="posTime">0:00</span>
+                <canvas id="pixelBar" class="pixel-bar" height="12"></canvas>
+                <span class="mono-time end" id="durTime">0:00</span>
+              </div>
+
               <div class="deck-controls">
                 <button type="button" class="play-btn" id="btnPlay" title="Ijro / Pauza (Space)">
                   <svg class="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
@@ -169,15 +179,10 @@
                     <svg class="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                     <svg class="i-mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
                   </button>
-                  <input type="range" id="volRange" min="0" max="1" step="0.01" value="0.75" aria-label="Ovoz balandligi">
+                  <canvas id="volCanvas" class="vol-canvas" width="108" height="20" title="Ovoz balandligi"></canvas>
+                  <span class="vol-pct" id="volPct">75%</span>
                 </div>
-                <canvas id="specCanvas" class="spec-canvas" width="120" height="18"></canvas>
-              </div>
-
-              <div class="progress-row">
-                <span class="mono-time" id="posTime">0:00</span>
-                <canvas id="pixelBar" class="pixel-bar" height="12"></canvas>
-                <span class="mono-time end" id="durTime">0:00</span>
+                <canvas id="specCanvas" class="spec-canvas" width="96" height="18"></canvas>
               </div>
             </div>
           </div>

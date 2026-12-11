@@ -342,6 +342,77 @@ fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Detect user's approximate location by IP and fetch current weather from Open-Meteo.
+#[tauri::command]
+async fn get_weather() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let tls = native_tls::TlsConnector::new().map_err(|e| format!("{e}"))?;
+        let agent = ureq::AgentBuilder::new()
+            .tls_connector(Arc::new(tls))
+            .timeout(std::time::Duration::from_secs(8))
+            .build();
+
+        let mut lat = 41.3111_f64;
+        let mut lon = 69.2797_f64;
+        let mut city = String::from("Toshkent");
+
+        if let Ok(r) = agent.get("https://ipwho.is/").set("User-Agent", "KawaiiRadioDesk").call() {
+            if let Ok(v) = r.into_json::<serde_json::Value>() {
+                if v["success"].as_bool() == Some(true) {
+                    if let (Some(la), Some(lo)) = (v["latitude"].as_f64(), v["longitude"].as_f64()) {
+                        lat = la;
+                        lon = lo;
+                        if let Some(c) = v["city"].as_str().filter(|s| !s.is_empty()) {
+                            city = c.to_string();
+                        }
+                    }
+                }
+            }
+        } else if let Ok(r) = agent.get("https://get.geojs.io/v1/ip/geo.json").set("User-Agent", "KawaiiRadioDesk").call() {
+            if let Ok(v) = r.into_json::<serde_json::Value>() {
+                if let (Some(la), Some(lo)) = (
+                    v["latitude"].as_str().and_then(|s| s.parse::<f64>().ok()),
+                    v["longitude"].as_str().and_then(|s| s.parse::<f64>().ok()),
+                ) {
+                    lat = la;
+                    lon = lo;
+                    if let Some(c) = v["city"].as_str().filter(|s| !s.is_empty()) {
+                        city = c.to_string();
+                    }
+                }
+            }
+        }
+
+        let url = format!(
+            "https://api.open-meteo.com/v1/forecast?latitude={lat:.4}&longitude={lon:.4}&current=temperature_2m,weather_code,is_day,cloud_cover&timezone=auto"
+        );
+        let r = agent.get(&url).set("User-Agent", "KawaiiRadioDesk").call().map_err(|e| format!("{e}"))?;
+        let w: serde_json::Value = r.into_json().map_err(|e| format!("{e}"))?;
+        let cur = &w["current"];
+        let temp = cur["temperature_2m"].as_f64().unwrap_or(0.0);
+        let code = cur["weather_code"].as_i64().unwrap_or(0);
+        let is_day = cur["is_day"].as_i64().unwrap_or(1) == 1;
+        let kind = match code {
+            0 | 1 => "clear",
+            2 | 3 => "cloudy",
+            45 | 48 => "fog",
+            51..=67 | 80..=82 => "rain",
+            71..=77 | 85..=86 => "snow",
+            95..=99 => "storm",
+            _ => "clear",
+        };
+        Ok(serde_json::json!({
+            "city": city,
+            "temp": temp,
+            "code": code,
+            "isDay": is_day,
+            "kind": kind
+        }))
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+}
+
 /// Window size preset or custom dimensions.
 #[tauri::command]
 fn set_size(window: WebviewWindow, size: String) -> String {
@@ -465,7 +536,7 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, kid_login, kid_take, kid_open, kid_api, kid_public, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_open, kid_api, kid_public, update_check, update_install])
         .setup(|app| {
             use tauri::Emitter;
             use tauri::menu::{Menu, MenuItem};

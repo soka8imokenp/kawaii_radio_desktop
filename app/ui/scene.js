@@ -1,21 +1,21 @@
-/* Kawaii Radio — WebGL Studio Anime Scene + LED Dot-Matrix & Bloom Shader */
+/* Kawaii Radio — WebGL Studio Anime Scene + Live Clock + Weather Shader (Rain, Snow, Storm, Fog) */
 'use strict';
 
 window.KawaiiScene = (() => {
   const cv = document.getElementById('sceneCanvas');
-  if (!cv) return { setMode() {}, setTheme() {}, setDotMatrix() {} };
+  if (!cv) return { setMode() {}, setTheme() {}, setDotMatrix() {}, setWeather() {} };
 
   const gl = cv.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' })
     || cv.getContext('experimental-webgl', { alpha: false, antialias: false });
 
-  let mode = 'auto'; // 'auto' | 'sunset' | 'night' | 'day' | 'clouds' | 'off'
+  let mode = 'live'; // 'live' | 'auto' | 'sunset' | 'night' | 'day' | 'clouds' | 'off'
+  let weather = 'clear'; // 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog'
   let dotMatrix = true;
   let dark = true;
-  let t = 8; // start in rich golden sunset
+  let t = 8;
   let lastDraw = 0;
 
   if (!gl) {
-    // Minimal fallback if WebGL unavailable
     const ctx2 = cv.getContext('2d');
     const drawFallback = () => {
       if (!ctx2 || mode === 'clouds' || mode === 'off') return;
@@ -27,9 +27,10 @@ window.KawaiiScene = (() => {
     window.addEventListener('resize', drawFallback);
     drawFallback();
     return {
-      setMode(m) { mode = m || 'auto'; cv.style.display = (mode !== 'clouds' && mode !== 'off') ? 'block' : 'none'; drawFallback(); },
+      setMode(m) { mode = m || 'live'; cv.style.display = (mode !== 'clouds' && mode !== 'off') ? 'block' : 'none'; drawFallback(); },
       setTheme(d) { dark = !!d; },
       setDotMatrix(v) { dotMatrix = !!v; },
+      setWeather(w) { weather = w || 'clear'; },
     };
   }
 
@@ -52,11 +53,24 @@ window.KawaiiScene = (() => {
     uniform sampler2D uTexDay;
     uniform vec2 uRes;
     uniform vec3 uWeights; // x=day, y=sunset, z=night
+    uniform vec4 uWeather; // x=rain, y=snow, z=storm, w=fog
+    uniform float uCloudy;
     uniform float uTime;
-    uniform float uDotMatrix; // 1.0 = LED dot-matrix, 0.0 = smooth painting
+    uniform float uDotMatrix;
 
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
     }
 
     vec2 coverUv(vec2 uv, vec2 res, float texAspect) {
@@ -68,6 +82,33 @@ window.KawaiiScene = (() => {
         u.x *= winAspect / texAspect;
       }
       return u + 0.5;
+    }
+
+    float rainLayer(vec2 uv, float scale, float speed, float slant) {
+      vec2 st = uv;
+      st.x += st.y * slant;
+      st *= vec2(scale * 1.8, scale * 0.22);
+      st.y -= uTime * speed;
+      vec2 id = floor(st);
+      vec2 f = fract(st);
+      float n = hash(id);
+      float drop = smoothstep(0.14, 0.0, abs(f.x - (0.2 + 0.6 * n)));
+      float len = smoothstep(0.0, 0.25, f.y) * smoothstep(1.0, 0.35, f.y);
+      float vis = step(0.68, fract(n * 17.3));
+      return drop * len * vis;
+    }
+
+    float snowLayer(vec2 uv, float scale, float speed, float drift) {
+      vec2 st = uv * vec2(scale * 1.77, scale);
+      st.y -= uTime * speed;
+      st.x += sin(uTime * 1.3 + st.y * 0.6) * drift;
+      vec2 id = floor(st);
+      vec2 f = fract(st) - 0.5;
+      float n = hash(id);
+      if (n < 0.72) return 0.0;
+      vec2 off = vec2(fract(n * 13.7) - 0.5, fract(n * 29.1) - 0.5) * 0.45;
+      float d = length(f - off);
+      return smoothstep(0.24, 0.06, d) * (0.55 + 0.45 * fract(n * 41.0));
     }
 
     vec3 sampleScene(vec2 uv) {
@@ -83,37 +124,89 @@ window.KawaiiScene = (() => {
 
       // Subtle animated water sparkles
       float sp = sin(suv.x * 220.0 + uTime * 3.0) * sin(suv.y * 160.0 - uTime * 2.0);
-      col += vec3(1.0, 0.85, 0.65) * max(0.0, sp - 0.82) * 0.9 * seaMask;
+      col += vec3(1.0, 0.85, 0.65) * max(0.0, sp - 0.82) * 0.85 * seaMask * (1.0 - 0.6 * uWeather.x);
 
       // Alternating blinking red railway crossing lamps (left & right fumikiri)
       float blinkA = step(0.0, sin(uTime * 5.2));
       float blinkB = 1.0 - blinkA;
       float dL = length((uv - vec2(0.271, 0.532)) * vec2(1.77, 1.0));
       float dR = length((uv - vec2(0.746, 0.532)) * vec2(1.77, 1.0));
-      float dusk = clamp(uWeights.y * 0.7 + uWeights.z, 0.0, 1.0);
+      float dusk = clamp(uWeights.y * 0.7 + uWeights.z + uWeather.z * 0.4, 0.0, 1.0);
       col += vec3(1.0, 0.16, 0.22) * exp(-dL * 42.0) * (0.35 + 0.85 * blinkA) * dusk;
       col += vec3(1.0, 0.16, 0.22) * exp(-dR * 42.0) * (0.35 + 0.85 * blinkB) * dusk;
 
-      // Rising golden sea lanterns at dusk/night
-      if (dusk > 0.05) {
+      // Rising golden sea lanterns when clear/cloudy at dusk/night
+      float clearSky = 1.0 - clamp(uWeather.x + uWeather.y + uWeather.z, 0.0, 1.0);
+      if (dusk > 0.05 && clearSky > 0.2) {
         for (int i = 0; i < 10; i++) {
           float fi = float(i);
           float prog = fract(uTime * (0.018 + hash(vec2(fi, 1.0)) * 0.014) + hash(vec2(fi, 2.0)));
           float lx = 0.22 + hash(vec2(fi, 3.0)) * 0.58 + sin(uTime * 0.9 + fi) * 0.012;
           float ly = mix(0.55, 0.08, prog);
-          float fade = sin(prog * 3.14159) * dusk;
+          float fade = sin(prog * 3.14159) * dusk * clearSky;
           float dl = length((uv - vec2(lx, ly)) * vec2(1.77, 1.0));
           col += vec3(1.0, 0.68, 0.28) * exp(-dl * 140.0) * fade * 0.95;
         }
       }
 
-      // Drifting glowing autumn maple leaves
-      for (int j = 0; j < 12; j++) {
-        float fj = float(j);
-        float px = fract(hash(vec2(fj, 10.0)) * 0.6 + uTime * (0.032 + hash(vec2(fj, 11.0)) * 0.02) + sin(uTime + fj) * 0.02);
-        float py = fract(hash(vec2(fj, 12.0)) * 0.5 + uTime * (0.028 + hash(vec2(fj, 13.0)) * 0.018));
-        float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
-        col += vec3(1.0, 0.45, 0.16) * smoothstep(0.006, 0.001, dl) * 0.75;
+      // Drifting maple leaves (when not snowing)
+      if (uWeather.y < 0.5) {
+        for (int j = 0; j < 10; j++) {
+          float fj = float(j);
+          float px = fract(hash(vec2(fj, 10.0)) * 0.6 + uTime * (0.032 + hash(vec2(fj, 11.0)) * 0.02) + sin(uTime + fj) * 0.02);
+          float py = fract(hash(vec2(fj, 12.0)) * 0.5 + uTime * (0.028 + hash(vec2(fj, 13.0)) * 0.018));
+          float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+          col += vec3(1.0, 0.45, 0.16) * smoothstep(0.006, 0.001, dl) * 0.72;
+        }
+      }
+
+      // ─── Weather Grading & Animated Passes ───
+      // Cloudy / Overcast tint
+      float overcast = clamp(uCloudy + uWeather.x * 0.65 + uWeather.z * 0.85, 0.0, 1.0);
+      if (overcast > 0.01) {
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 slate = mix(col, vec3(lum) * vec3(0.84, 0.90, 1.05), 0.36 * overcast);
+        col = mix(col, slate * (1.0 - 0.14 * overcast), overcast);
+      }
+
+      // Rain & Storm
+      float rainAmt = clamp(uWeather.x + uWeather.z * 1.25, 0.0, 1.3);
+      if (rainAmt > 0.01) {
+        float r1 = rainLayer(uv, 42.0, 5.4, 0.14);
+        float r2 = rainLayer(uv + vec2(0.37, 0.19), 64.0, 7.2, 0.14);
+        float streaks = (r1 * 0.7 + r2 * 0.45) * rainAmt;
+        col += vec3(0.68, 0.82, 1.0) * streaks * 0.42;
+
+        // Wet road raindrop shimmer
+        float roadMask = smoothstep(0.62, 0.72, uv.y);
+        float splash = sin(uv.x * 180.0 + uTime * 9.0) * sin(uv.y * 160.0 - uTime * 7.0);
+        col += vec3(0.6, 0.75, 0.95) * max(0.0, splash - 0.88) * 0.45 * roadMask * rainAmt;
+      }
+
+      // Storm Lightning Flash
+      if (uWeather.z > 0.01) {
+        float cycle = mod(uTime, 7.5);
+        float flash = exp(-pow((cycle - 1.2) * 8.0, 2.0)) + 0.65 * exp(-pow((cycle - 1.45) * 11.0, 2.0));
+        float skyMask = 1.0 - smoothstep(0.35, 0.68, uv.y);
+        col += vec3(0.75, 0.84, 1.0) * flash * 0.55 * skyMask * uWeather.z;
+      }
+
+      // Snow
+      if (uWeather.y > 0.01) {
+        col = mix(col, col * vec3(0.92, 0.97, 1.06), 0.45 * uWeather.y);
+        float s1 = snowLayer(uv, 28.0, 0.45, 0.35);
+        float s2 = snowLayer(uv + vec2(0.51, 0.23), 46.0, 0.68, 0.25);
+        col += vec3(0.95, 0.98, 1.0) * (s1 * 0.85 + s2 * 0.55) * uWeather.y;
+      }
+
+      // Fog / Mist
+      if (uWeather.w > 0.01) {
+        float f1 = noise(vec2(uv.x * 3.5 + uTime * 0.05, uv.y * 4.5));
+        float f2 = noise(vec2(uv.x * 7.0 - uTime * 0.08, uv.y * 6.0));
+        float band = smoothstep(0.25, 0.78, uv.y);
+        float fogAmt = (0.35 + 0.65 * (f1 * 0.6 + f2 * 0.4)) * band * uWeather.w * 0.68;
+        vec3 fogCol = mix(vec3(0.68, 0.74, 0.84), vec3(0.16, 0.20, 0.28), uWeights.z);
+        col = mix(col, fogCol, fogAmt);
       }
 
       return col;
@@ -123,7 +216,6 @@ window.KawaiiScene = (() => {
       vec2 baseUv = coverUv(vUv, uRes, 16.0 / 9.0);
 
       if (uDotMatrix > 0.5) {
-        // High-density LED dot-matrix grid (~220 dots across width)
         float pitch = max(4.0, floor(uRes.x / 225.0));
         vec2 px = vUv * uRes;
         vec2 cellIdx = floor(px / pitch);
@@ -132,11 +224,9 @@ window.KawaiiScene = (() => {
         vec2 sampleUv = coverUv(((cellIdx + 0.5) * pitch) / uRes, uRes, 16.0 / 9.0);
         vec3 col = sampleScene(sampleUv);
 
-        // Soft highlight bloom inside dot matrix
         float luma = dot(col, vec3(0.299, 0.587, 0.114));
-        vec3 bloom = col * smoothstep(0.55, 1.0, luma) * 0.35;
+        vec3 bloom = col * smoothstep(0.55, 1.0, luma) * 0.32;
 
-        // Crisp rounded-square LED dot mask with dark grid gap
         float d = max(abs(cellUv.x), abs(cellUv.y));
         float dotMask = smoothstep(0.43, 0.34, d);
         float gridBg = 0.12;
@@ -153,9 +243,7 @@ window.KawaiiScene = (() => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-      console.error(gl.getShaderInfoLog(s));
-    }
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
     return s;
   }
 
@@ -189,9 +277,7 @@ window.KawaiiScene = (() => {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
       render(performance.now(), true);
     };
-    im.onerror = () => {
-      if (fallbackTex) im.src = fallbackTex;
-    };
+    im.onerror = () => { if (fallbackTex) im.src = fallbackTex; };
     im.src = url;
     return tex;
   }
@@ -206,6 +292,8 @@ window.KawaiiScene = (() => {
 
   const uRes = gl.getUniformLocation(prog, 'uRes');
   const uWeights = gl.getUniformLocation(prog, 'uWeights');
+  const uWeather = gl.getUniformLocation(prog, 'uWeather');
+  const uCloudy = gl.getUniformLocation(prog, 'uCloudy');
   const uTime = gl.getUniformLocation(prog, 'uTime');
   const uDotMatrix = gl.getUniformLocation(prog, 'uDotMatrix');
 
@@ -214,11 +302,40 @@ window.KawaiiScene = (() => {
     return k * k * (3 - 2 * k);
   };
 
+  function liveClockWeights() {
+    const d = new Date();
+    const h = d.getHours() + d.getMinutes() / 60;
+    // 05:30 - 07:30 dawn (night -> day)
+    if (h >= 5.5 && h < 7.5) {
+      const k = smoothstep(5.5, 7.5, h);
+      return [k * 0.7, Math.sin(k * Math.PI) * 0.6, (1 - k) * 0.8];
+    }
+    // 07:30 - 17:00 day
+    if (h >= 7.5 && h < 17.0) return [1, 0, 0];
+    // 17:00 - 18:30 golden hour (day -> sunset)
+    if (h >= 17.0 && h < 18.5) {
+      const k = smoothstep(17.0, 18.5, h);
+      return [1 - k, k, 0];
+    }
+    // 18:30 - 20:00 dusk (sunset -> night)
+    if (h >= 18.5 && h < 20.0) {
+      const k = smoothstep(18.5, 20.0, h);
+      return [0, 1 - k, k];
+    }
+    // 20:00 - 05:30 night
+    return [0, 0, 1];
+  }
+
   function weights() {
+    if (mode === 'live') {
+      const w = liveClockWeights();
+      const s = w[0] + w[1] + w[2] || 1;
+      return [w[0] / s, w[1] / s, w[2] / s];
+    }
     if (mode === 'day') return [1, 0, 0];
     if (mode === 'sunset') return [0, 1, 0];
     if (mode === 'night') return [0, 0, 1];
-    // 90s smooth cycle: sunset -> night -> day -> sunset
+    // 90s demo cycle
     const p = (t % 90) / 30;
     if (p < 1) { const k = smoothstep(0.7, 1.0, p); return [0, 1 - k, k]; }
     if (p < 2) { const k = smoothstep(1.7, 2.0, p); return [k, 0, 1 - k]; }
@@ -243,8 +360,16 @@ window.KawaiiScene = (() => {
     if (!force) t += 0.033;
 
     const w = weights();
+    const wRain = weather === 'rain' ? 1.0 : 0.0;
+    const wSnow = weather === 'snow' ? 1.0 : 0.0;
+    const wStorm = weather === 'storm' ? 1.0 : 0.0;
+    const wFog = weather === 'fog' ? 1.0 : 0.0;
+    const wCloudy = weather === 'cloudy' ? 1.0 : 0.0;
+
     gl.uniform2f(uRes, cv.width, cv.height);
     gl.uniform3f(uWeights, w[0], w[1], w[2]);
+    gl.uniform4f(uWeather, wRain, wSnow, wStorm, wFog);
+    gl.uniform1f(uCloudy, wCloudy);
     gl.uniform1f(uTime, t);
     gl.uniform1f(uDotMatrix, dotMatrix ? 1.0 : 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -261,7 +386,7 @@ window.KawaiiScene = (() => {
 
   return {
     setMode(m) {
-      mode = m || 'auto';
+      mode = m || 'live';
       const active = mode !== 'clouds' && mode !== 'off';
       cv.style.display = active ? 'block' : 'none';
       if (active) render(performance.now(), true);
@@ -269,6 +394,10 @@ window.KawaiiScene = (() => {
     setTheme(d) { dark = !!d; },
     setDotMatrix(v) {
       dotMatrix = !!v;
+      if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
+    },
+    setWeather(kind) {
+      weather = kind || 'clear';
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
   };

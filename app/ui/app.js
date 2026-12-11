@@ -36,7 +36,8 @@ if (!localStorage.getItem('kr2.migrated')) {
 
 const S = {
   theme: store.get('theme', 'dark'),
-  sceneMode: store.get('sceneMode', 'auto'),
+  sceneMode: store.get('sceneMode', 'live'),
+  weatherOverride: store.get('weatherOverride', 'auto'),
   dotMatrix: store.get('dotMatrix', true),
   zen: false,
   station: store.get('station', 'jpop'),
@@ -65,15 +66,42 @@ const STATIONS = [
   { id: 'riot', name: 'RIOT FM', sub: 'League of Legends, Arcane, Valorant' },
 ];
 
-/* ───────────── Theme, Scene, Clouds & Window Chrome */
+/* ───────────── Theme, Scene, Weather, Clouds & Window Chrome */
 const SCENE_MODES = [
-  ['auto', 'Avto'],
+  ['live', 'Jonli'],
+  ['auto', 'Avto sikl'],
+  ['day', 'Kunduz'],
   ['sunset', 'Shom'],
   ['night', 'Tun'],
-  ['day', 'Kunduz'],
   ['clouds', 'Bulut'],
   ['off', 'Sokin'],
 ];
+
+const WEATHER_MODES = [
+  ['auto', 'Avto'],
+  ['clear', 'Ochiq'],
+  ['cloudy', 'Bulutli'],
+  ['rain', 'Yomgʻir'],
+  ['snow', 'Qor'],
+  ['storm', 'Chaqmoq'],
+  ['fog', 'Tuman'],
+];
+
+const WEATHER_LABELS = {
+  clear: 'Ochiq osmon',
+  cloudy: 'Bulutli',
+  rain: 'Yomgʻir',
+  snow: 'Qor',
+  storm: 'Chaqmoq',
+  fog: 'Tuman',
+};
+
+let liveWeather = null; // { city, temp, kind, isDay }
+
+function activeWeatherKind() {
+  if (S.weatherOverride && S.weatherOverride !== 'auto') return S.weatherOverride;
+  return liveWeather?.kind || 'clear';
+}
 
 function applyTheme() {
   const isDark = S.theme !== 'light';
@@ -85,25 +113,58 @@ function applyTheme() {
   window.KawaiiScene?.setTheme(isDark);
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setDotMatrix(S.dotMatrix);
-  const lbl = SCENE_MODES.find(([k]) => k === S.sceneMode)?.[1] || 'Avto';
-  if ($('#sceneLabel')) $('#sceneLabel').textContent = lbl;
+  window.KawaiiScene?.setWeather(activeWeatherKind());
+  const lbl = SCENE_MODES.find(([k]) => k === S.sceneMode)?.[1] || 'Jonli';
+  if ($('#sceneLabel')) {
+    const wIcon = activeWeatherKind() === 'rain' ? ' · 🌧' : activeWeatherKind() === 'snow' ? ' · ❄' : activeWeatherKind() === 'storm' ? ' · ⛈' : '';
+    $('#sceneLabel').textContent = lbl + wIcon;
+  }
   if ($('#popDotToggle')) $('#popDotToggle').classList.toggle('is-on', S.dotMatrix);
   if (spec) spec.dark = isDark;
   renderScenePopover();
 }
 
 function renderScenePopover() {
+  const badge = $('#spWeatherBadge');
+  if (badge) {
+    if (liveWeather) {
+      badge.textContent = `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`;
+    } else {
+      badge.textContent = 'Joylashuv aniqlanmoqda…';
+    }
+  }
   const grid = $('#sceneGrid');
-  if (!grid) return;
-  grid.innerHTML = SCENE_MODES.map(([k, lbl]) =>
-    `<button type="button" class="sp-opt ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`
-  ).join('');
-  $$('.sp-opt', grid).forEach((b) => b.addEventListener('click', () => {
-    S.sceneMode = b.dataset.sc;
-    store.set('sceneMode', S.sceneMode);
-    applyTheme();
-    $('#scenePopover').hidden = true;
-  }));
+  if (grid) {
+    grid.innerHTML = SCENE_MODES.map(([k, lbl]) =>
+      `<button type="button" class="sp-opt ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`
+    ).join('');
+    $$('.sp-opt', grid).forEach((b) => b.addEventListener('click', () => {
+      S.sceneMode = b.dataset.sc;
+      store.set('sceneMode', S.sceneMode);
+      applyTheme();
+    }));
+  }
+  const wGrid = $('#weatherGrid');
+  if (wGrid) {
+    wGrid.innerHTML = WEATHER_MODES.map(([k, lbl]) =>
+      `<button type="button" class="sp-opt ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`
+    ).join('');
+    $$('.sp-opt', wGrid).forEach((b) => b.addEventListener('click', () => {
+      S.weatherOverride = b.dataset.wt;
+      store.set('weatherOverride', S.weatherOverride);
+      applyTheme();
+    }));
+  }
+}
+
+async function refreshWeather() {
+  try {
+    const res = await invoke('get_weather');
+    if (res && res.kind) {
+      liveWeather = res;
+      applyTheme();
+    }
+  } catch {}
 }
 
 $('#btnScene')?.addEventListener('click', (e) => {
@@ -165,7 +226,6 @@ function toast(msg) {
 /* ───────────── Audio & Canvas Visuals */
 const audio = $('#audio');
 audio.volume = S.volume;
-$('#volRange').value = S.volume;
 $('#miniVol').value = S.volume;
 
 const vinyl = new window.VinylDisc($('#vinylCanvas'));
@@ -174,6 +234,7 @@ const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
   audio.currentTime = pct * audio.duration;
 });
 const spec = new window.SpectrumBar($('#specCanvas'));
+const pixelVol = new window.PixelVolume($('#volCanvas'), (v) => setVolume(v));
 
 let actx = null, analyser = null, srcNode = null;
 function ensureAnalyser() {
@@ -197,20 +258,23 @@ function setVolume(v) {
   S.muted = S.volume === 0;
   audio.volume = S.muted ? 0 : S.volume;
   const pct = (S.volume * 100).toFixed(1) + '%';
-  $('#volRange').value = S.volume;
   $('#miniVol').value = S.volume;
-  $('#volRange').style.setProperty('--vol-pct', pct);
   $('#miniVol').style.setProperty('--vol-pct', pct);
+  if ($('#volPct')) $('#volPct').textContent = S.muted ? '0%' : Math.round(S.volume * 100) + '%';
+  pixelVol.setState(S.volume, S.muted);
   document.body.classList.toggle('is-muted', S.muted);
   store.set('volume', S.volume);
 }
-$('#volRange').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
 $('#miniVol').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
-$('#volRange').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
+pixelVol.setState(S.volume, S.muted);
+if ($('#volPct')) $('#volPct').textContent = Math.round(S.volume * 100) + '%';
+
 $('#miniVol').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
 $('#btnMute').addEventListener('click', () => {
   S.muted = !S.muted;
   audio.volume = S.muted ? 0 : S.volume;
+  pixelVol.setState(S.volume, S.muted);
+  if ($('#volPct')) $('#volPct').textContent = S.muted ? '0%' : Math.round(S.volume * 100) + '%';
   document.body.classList.toggle('is-muted', S.muted);
 });
 
@@ -1681,6 +1745,8 @@ function frame(now) {
   await loadTracks();
   loadArtists();
   loadStickers();
+  refreshWeather();
+  setInterval(refreshWeather, 15 * 60 * 1000);
   await tuneStation(S.station, true);
   connectChat();
   if (kid.token) {

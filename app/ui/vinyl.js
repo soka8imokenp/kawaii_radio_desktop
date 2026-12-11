@@ -395,6 +395,68 @@ class SpectrumBar {
   }
 }
 
+class PixelVolume {
+  constructor(canvas, onChange) {
+    this.cv = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.value = 0.75;
+    this.muted = false;
+    let dragging = false;
+
+    const emit = (e) => {
+      const r = this.cv.getBoundingClientRect();
+      const v = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+      if (onChange) onChange(v);
+    };
+    this.cv.addEventListener('mousedown', (e) => { dragging = true; emit(e); });
+    window.addEventListener('mousemove', (e) => { if (dragging) emit(e); });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    this.cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (onChange) onChange(Math.max(0, Math.min(1, this.value + (e.deltaY < 0 ? 0.05 : -0.05))));
+    }, { passive: false });
+  }
+
+  setState(value, muted) {
+    this.value = Math.max(0, Math.min(1, value));
+    this.muted = !!muted;
+    this.draw();
+  }
+
+  draw() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = this.cv.clientWidth || 108;
+    const h = 20;
+    if (this.cv.width !== Math.round(w * dpr) || this.cv.height !== Math.round(h * dpr)) {
+      this.cv.width = Math.round(w * dpr);
+      this.cv.height = Math.round(h * dpr);
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    const bars = 16;
+    const bw = 4;
+    const gap = (w - bars * bw) / (bars - 1);
+    const active = this.muted ? 0 : Math.round(this.value * bars);
+
+    for (let i = 0; i < bars; i++) {
+      const barH = Math.round(5 + (i / (bars - 1)) * 13);
+      const x = i * (bw + gap);
+      const y = h - barH;
+      if (i < active) {
+        ctx.fillStyle = (i === active - 1) ? '#FFFFFF' : `rgba(255, 159, 64, ${(0.55 + 0.45 * (i / bars)).toFixed(2)})`;
+      } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      }
+      ctx.fillRect(x, y, bw, barH);
+    }
+    ctx.restore();
+  }
+}
+
 window.VinylDisc = VinylDisc;
 window.PixelBar = PixelBar;
 window.SpectrumBar = SpectrumBar;
+window.PixelVolume = PixelVolume;
