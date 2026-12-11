@@ -1175,9 +1175,11 @@ function msgHtml(m) {
     `<button type="button" class="ch-rx ${arr.includes(chatId().uid) ? 'is-me' : ''}" data-rx="${esc(em)}">${em} ${arr.length}</button>`
   ).join('') : '';
 
-  return `<div class="ch-msg" data-id="${esc(m.id)}">
+  const isMe = m.uid === chatId().uid;
+  const isSticker = m.kind === 'sticker';
+  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}">
     <div class="ch-av" style="${av ? `background-image:url('${av}')` : ''}" data-who="${esc(m.uid || '')}"></div>
-    <div class="ch-bd">
+    <div class="ch-bd ${isSticker ? 'is-sticker' : ''}">
       <div class="ch-meta">
         <span class="ch-name" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${esc(m.name)}</span>
         ${m.admin ? '<span class="ch-adm">ADMIN</span>' : ''}
