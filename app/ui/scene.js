@@ -10,13 +10,13 @@ window.KawaiiScene = (() => {
 
   let mode = 'live'; // 'live' | 'auto' | 'sunset' | 'night' | 'day' | 'clouds' | 'off'
   let weather = 'clear'; // 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog'
-  let sceneId = 'kamakura'; // 'kamakura' | 'sakura' | 'tokyo' | 'cyber' | 'custom'
+  let sceneId = 'kamakura'; // 'kamakura' | 'miku' | 'castle' | 'sakura' | 'kyoto' | 'japan' | 'tokyo' | 'custom'
   let dotMatrix = true;
   let dark = true;
   let t = 8;
   let lastDraw = 0;
 
-  const SCENE_NUM = { kamakura: 0, sakura: 1, tokyo: 2, cyber: 3, custom: 4 };
+  const SCENE_NUM = { kamakura: 0, miku: 1, castle: 2, sakura: 3, kyoto: 4, japan: 5, tokyo: 6, custom: 7 };
 
   if (!gl) {
     const ctx2 = cv.getContext('2d');
@@ -170,14 +170,10 @@ window.KawaiiScene = (() => {
         }
       } else {
         vec2 suv = uv;
-        if (uSceneId < 1.5) {
-          // Sakura pond reflection ripple
-          float pondMask = smoothstep(0.62, 0.72, uv.y);
-          suv.x += sin(uv.y * 120.0 + uTime * 1.8) * 0.0014 * pondMask;
-        } else if (uSceneId < 2.5) {
-          // Neon Tokyo wet-asphalt reflection shimmer
-          float wetMask = smoothstep(0.66, 0.76, uv.y);
-          suv.x += sin(uv.y * 150.0 + uTime * 2.4) * 0.0016 * wetMask;
+        if (uSceneId > 2.5 && uSceneId < 3.5) {
+          // Sakura Pixel bottom water reflection shimmer
+          float pondMask = smoothstep(0.84, 0.92, uv.y);
+          suv.x += sin(uv.y * 130.0 + uTime * 1.8) * 0.0014 * pondMask;
         }
 
         col = texture2D(uTexSingle, suv).rgb;
@@ -185,33 +181,14 @@ window.KawaiiScene = (() => {
         // Gentle time-of-day grading
         vec3 dayTint = vec3(1.06, 1.05, 1.04);
         vec3 sunTint = vec3(1.08, 0.96, 0.90);
-        float isNightNative = step(1.5, uSceneId) * step(uSceneId, 3.5);
+        float isNightNative = step(0.5, uSceneId) * step(uSceneId, 2.5) + step(3.5, uSceneId) * step(uSceneId, 6.5);
         vec3 nightTint = mix(vec3(0.76, 0.80, 0.96), vec3(0.96, 0.98, 1.04), isNightNative);
         col *= (dayTint * uWeights.x + sunTint * uWeights.y + nightTint * uWeights.z);
 
         // Theme-specific ambient GPU particles (when not snowing)
         if (uWeather.y < 0.5) {
           if (uSceneId < 1.5) {
-            // Sakura: 14 gently drifting pink petals
-            for (int k = 0; k < 14; k++) {
-              float fk = float(k);
-              float px = fract(hash(vec2(fk, 21.0)) + uTime * (0.024 + hash(vec2(fk, 22.0)) * 0.016) + sin(uTime * 0.8 + fk) * 0.025);
-              float py = fract(hash(vec2(fk, 23.0)) + uTime * (0.020 + hash(vec2(fk, 24.0)) * 0.015));
-              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
-              col += vec3(1.0, 0.72, 0.84) * smoothstep(0.007, 0.0015, dl) * 0.75;
-            }
-          } else if (uSceneId < 2.5) {
-            // Neon Tokyo: 10 soft warm amber & cyan bokeh motes
-            for (int k = 0; k < 10; k++) {
-              float fk = float(k);
-              float px = fract(hash(vec2(fk, 31.0)) + sin(uTime * 0.3 + fk) * 0.03);
-              float py = fract(hash(vec2(fk, 32.0)) - uTime * (0.012 + hash(vec2(fk, 33.0)) * 0.01));
-              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
-              vec3 bCol = mod(fk, 2.0) < 0.5 ? vec3(1.0, 0.68, 0.28) : vec3(0.25, 0.90, 1.0);
-              col += bCol * exp(-dl * 85.0) * 0.38;
-            }
-          } else if (uSceneId < 3.5) {
-            // Cyber Stage: 12 rising turquoise & magenta holographic sparkles + gentle breathing glow
+            // Hatsune Miku: 12 rising turquoise & magenta sparkles + subtle breathing pulse
             float pulse = 0.96 + 0.06 * sin(uTime * 1.4);
             col *= pulse;
             for (int k = 0; k < 12; k++) {
@@ -221,6 +198,25 @@ window.KawaiiScene = (() => {
               float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
               vec3 hCol = mod(fk, 2.0) < 0.5 ? vec3(0.22, 0.92, 0.88) : vec3(1.0, 0.34, 0.74);
               col += hCol * exp(-dl * 110.0) * 0.65;
+            }
+          } else if (uSceneId > 2.5 && uSceneId < 3.5) {
+            // Sakura Pixel: 14 gently drifting soft pink petals
+            for (int k = 0; k < 14; k++) {
+              float fk = float(k);
+              float px = fract(hash(vec2(fk, 21.0)) + uTime * (0.024 + hash(vec2(fk, 22.0)) * 0.016) + sin(uTime * 0.8 + fk) * 0.025);
+              float py = fract(hash(vec2(fk, 23.0)) + uTime * (0.020 + hash(vec2(fk, 24.0)) * 0.015));
+              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+              col += vec3(1.0, 0.72, 0.84) * smoothstep(0.007, 0.0015, dl) * 0.75;
+            }
+          } else if (uSceneId > 3.5 && uSceneId < 6.5) {
+            // Kyoto / Japan / Tokyo: 10 soft warm amber & cyan bokeh motes
+            for (int k = 0; k < 10; k++) {
+              float fk = float(k);
+              float px = fract(hash(vec2(fk, 31.0)) + sin(uTime * 0.3 + fk) * 0.03);
+              float py = fract(hash(vec2(fk, 32.0)) - uTime * (0.012 + hash(vec2(fk, 33.0)) * 0.01));
+              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
+              vec3 bCol = mod(fk, 2.0) < 0.5 ? vec3(1.0, 0.68, 0.28) : vec3(0.25, 0.90, 1.0);
+              col += bCol * exp(-dl * 85.0) * 0.38;
             }
           }
         }
@@ -490,6 +486,7 @@ window.KawaiiScene = (() => {
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
     setScene(id) {
+      if (id === 'cyber') id = 'miku';
       sceneId = SCENE_NUM[id] != null ? id : 'kamakura';
       ensureSceneTex(sceneId);
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);

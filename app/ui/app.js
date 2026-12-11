@@ -36,7 +36,7 @@ if (!localStorage.getItem('kr2.migrated')) {
 
 const S = {
   theme: store.get('theme', 'dark'),
-  sceneTheme: store.get('sceneTheme', 'kamakura'),
+  sceneTheme: store.get('sceneTheme', 'kamakura') === 'cyber' ? 'miku' : store.get('sceneTheme', 'kamakura'),
   customSceneImg: store.get('customSceneImg', ''),
   sceneMode: store.get('sceneMode', 'live'),
   weatherOverride: store.get('weatherOverride', 'auto'),
@@ -72,9 +72,12 @@ const STATIONS = [
 /* ───────────── Theme, Scene, Weather, Clouds & Window Chrome */
 const SCENE_THEMES = [
   ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp'],
-  ['sakura', 'Sakura', 'Ibodatxona va gullar', 'assets/scene-sakura.webp'],
-  ['tokyo', 'Neon Tokio', 'Yomgʻirli tungi koʻcha', 'assets/scene-tokyo.webp'],
-  ['cyber', 'Kiber Sahna', 'Vokaloid neon shahar', 'assets/scene-cyber.webp'],
+  ['miku', 'Hatsune Miku', 'Neon vokaloid · MikuPic', 'assets/scene-miku.webp'],
+  ['castle', 'Howl Qalʼasi', 'Studio Ghibli · Qalʼa', 'assets/scene-castle.webp'],
+  ['sakura', 'Sakura Pixel', 'Piksel poyezd va sakura', 'assets/scene-sakura.webp'],
+  ['kyoto', 'Kioto koʻchasi', 'Qorli anʼanaviy koʻcha', 'assets/scene-kyoto.webp'],
+  ['japan', 'Yaponiya tomlari', 'Binafsha anime shahar', 'assets/scene-japan.webp'],
+  ['tokyo', 'Tungi Tokio', 'Tungi megapolis', 'assets/scene-tokyo.webp'],
 ];
 
 const SCENE_MODES = [
