@@ -12,6 +12,7 @@
   <canvas id="sceneCanvas" aria-hidden="true"></canvas>
 
   <!-- Directional atmospheric scrims (no boxes, center horizon stays open) -->
+  <div class="scrim scrim-base" aria-hidden="true"></div>
   <div class="scrim scrim-top" aria-hidden="true"></div>
   <div class="scrim scrim-left" aria-hidden="true"></div>
   <div class="scrim scrim-right" aria-hidden="true"></div>
@@ -108,8 +109,8 @@
           <div class="hud-deck">
             <div class="disc-wrap">
               <div class="disc-glow"></div>
-              <canvas id="vinylCanvas" width="600" height="600"></canvas>
-              <button type="button" class="disc-hit" id="discToggle" aria-label="Ijro / Pauza"></button>
+              <canvas id="vinylCanvas" width="800" height="800"></canvas>
+              <button type="button" class="disc-hit" id="discToggle" title="Kattalashtirish / Kichraytirish" aria-label="Vinilni kattalashtirish"></button>
             </div>
 
             <div class="deck-info">
@@ -155,7 +156,6 @@
                   </button>
                   <input type="range" id="volRange" class="vol-slider" min="0" max="1" step="0.01" value="0.75" aria-label="Ovoz balandligi">
                 </div>
-                <canvas id="specCanvas" class="spec-canvas" width="96" height="18"></canvas>
               </div>
 
               <div class="progress-row">

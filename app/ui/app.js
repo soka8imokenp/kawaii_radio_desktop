@@ -40,6 +40,7 @@ const S = {
   weatherOverride: store.get('weatherOverride', 'auto'),
   dotMatrix: store.get('dotMatrix', true),
   zen: false,
+  focus: false,
   station: store.get('station', 'jpop'),
   volume: store.get('volume', 0.75),
   muted: false,
@@ -114,7 +115,6 @@ function applyTheme() {
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setDotMatrix(S.dotMatrix);
   window.KawaiiScene?.setWeather(activeWeatherKind());
-  if (spec) spec.dark = isDark;
   if (S.view === 'settings') renderSettings();
 }
 
@@ -134,6 +134,11 @@ function toggleZen() {
   $('#btnZen')?.classList.toggle('is-on', S.zen);
 }
 $('#btnZen')?.addEventListener('click', toggleZen);
+
+function toggleFocus(want) {
+  S.focus = typeof want === 'boolean' ? want : !S.focus;
+  document.body.classList.toggle('is-focus', S.focus);
+}
 
 // Window controls & drag/resize
 $('#winMin').addEventListener('click', () => invoke('window_action', { action: 'minimize' }));
@@ -175,7 +180,6 @@ const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
   if (S.mode !== 'pick' || !cur || !audio.duration) return;
   audio.currentTime = pct * audio.duration;
 });
-const spec = new window.SpectrumBar($('#specCanvas'));
 
 let actx = null, analyser = null, srcNode = null;
 function ensureAnalyser() {
@@ -442,7 +446,7 @@ function togglePlay() {
 }
 
 $('#btnPlay').addEventListener('click', togglePlay);
-$('#discToggle').addEventListener('click', togglePlay);
+$('#discToggle').addEventListener('click', () => toggleFocus());
 $('#miniPlay').addEventListener('click', togglePlay);
 $('#btnNext').addEventListener('click', playNextTrack);
 $('#miniNext').addEventListener('click', playNextTrack);
@@ -815,6 +819,7 @@ function openAddToPlaylistModal(tid) {
 /* ───────────── Navigation & Views */
 function switchView(view) {
   S.view = view;
+  document.body.classList.toggle('is-overlay', view !== 'efir');
   $$('.tb-nav-btn[data-view]').forEach((b) => b.classList.toggle('is-on', b.dataset.view === view));
   $$('.view').forEach((v) => v.classList.toggle('is-on', v.id === 'view-' + view));
 
@@ -1582,10 +1587,6 @@ function renderSettings() {
         <button type="button" class="switch ${S.clouds ? 'is-on' : ''}" id="setClouds"></button>
       </div>
       <div class="set-row">
-        <div><div class="set-t">Spektr analizatori</div><div class="set-d">Pleyer yonida jonli tovush nuqtalari</div></div>
-        <button type="button" class="switch ${S.viz ? 'is-on' : ''}" id="setViz"></button>
-      </div>
-      <div class="set-row">
         <div><div class="set-t">Uyqu taymeri</div><div class="set-d" id="sleepSub">${S.sleepUntil ? 'Faol' : 'Oʻchirilgan'}</div></div>
         <div style="display:flex;gap:6px">
           ${[0, 15, 30, 60].map((m) => `<button type="button" class="f-pill" data-sleep="${m}">${m === 0 ? "O'chirish" : m + ' daq'}</button>`).join('')}
@@ -1633,12 +1634,6 @@ function renderSettings() {
     applyTheme();
     renderSettings();
   });
-  $('#setViz', root).addEventListener('click', () => {
-    S.viz = !S.viz;
-    store.set('viz', S.viz);
-    spec.enabled = S.viz;
-    renderSettings();
-  });
   $$('[data-sleep]', root).forEach((b) => b.addEventListener('click', () => {
     const m = parseInt(b.dataset.sleep, 10);
     S.sleepUntil = m > 0 ? Date.now() + m * 60000 : 0;
@@ -1656,7 +1651,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'F11') { e.preventDefault(); invoke('window_action', { action: 'fullscreen' }); return; }
-  if (e.key === 'Escape') { closeModal(); if (S.view !== 'efir') switchView('efir'); return; }
+  if (e.key === 'Escape') { closeModal(); if (S.focus) toggleFocus(false); if (S.view !== 'efir') switchView('efir'); return; }
   if (inInput) return;
 
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -1703,9 +1698,6 @@ function frame(now) {
 
   pixelBar.setState({ progress: pct, playing: S.playing, dark: isDark, seekable: S.mode === 'pick' });
   pixelBar.render(now);
-
-  spec.enabled = S.viz;
-  spec.render(analyser, S.playing && !audio.paused);
 
   updateLyricHighlight(pos);
   requestAnimationFrame(frame);
