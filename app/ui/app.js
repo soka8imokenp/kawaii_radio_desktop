@@ -37,6 +37,7 @@ if (!localStorage.getItem('kr2.migrated')) {
 const S = {
   theme: store.get('theme', 'dark'),
   sceneMode: store.get('sceneMode', 'auto'),
+  dotMatrix: store.get('dotMatrix', true),
   zen: false,
   station: store.get('station', 'jpop'),
   volume: store.get('volume', 0.75),
@@ -83,17 +84,46 @@ function applyTheme() {
   window.KawaiiClouds?.setEnabled(useClouds);
   window.KawaiiScene?.setTheme(isDark);
   window.KawaiiScene?.setMode(S.sceneMode);
+  window.KawaiiScene?.setDotMatrix(S.dotMatrix);
   const lbl = SCENE_MODES.find(([k]) => k === S.sceneMode)?.[1] || 'Avto';
   if ($('#sceneLabel')) $('#sceneLabel').textContent = lbl;
+  if ($('#popDotToggle')) $('#popDotToggle').classList.toggle('is-on', S.dotMatrix);
   if (spec) spec.dark = isDark;
+  renderScenePopover();
 }
 
-$('#btnScene')?.addEventListener('click', () => {
-  const idx = SCENE_MODES.findIndex(([k]) => k === S.sceneMode);
-  S.sceneMode = SCENE_MODES[(idx + 1) % SCENE_MODES.length][0];
-  store.set('sceneMode', S.sceneMode);
+function renderScenePopover() {
+  const grid = $('#sceneGrid');
+  if (!grid) return;
+  grid.innerHTML = SCENE_MODES.map(([k, lbl]) =>
+    `<button type="button" class="sp-opt ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`
+  ).join('');
+  $$('.sp-opt', grid).forEach((b) => b.addEventListener('click', () => {
+    S.sceneMode = b.dataset.sc;
+    store.set('sceneMode', S.sceneMode);
+    applyTheme();
+    $('#scenePopover').hidden = true;
+  }));
+}
+
+$('#btnScene')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pop = $('#scenePopover');
+  if (!pop) return;
+  pop.hidden = !pop.hidden;
+  if (!pop.hidden) renderScenePopover();
+});
+
+$('#popDotToggle')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  S.dotMatrix = !S.dotMatrix;
+  store.set('dotMatrix', S.dotMatrix);
   applyTheme();
-  toast(`SAHNA · ${SCENE_MODES[(idx + 1) % SCENE_MODES.length][1].toUpperCase()}`);
+});
+
+document.addEventListener('click', (e) => {
+  const pop = $('#scenePopover');
+  if (pop && !pop.hidden && !e.target.closest('.scene-wrap')) pop.hidden = true;
 });
 
 function toggleZen() {
@@ -166,11 +196,16 @@ function setVolume(v) {
   S.volume = Math.max(0, Math.min(1, v));
   S.muted = S.volume === 0;
   audio.volume = S.muted ? 0 : S.volume;
+  const pct = (S.volume * 100).toFixed(1) + '%';
   $('#volRange').value = S.volume;
   $('#miniVol').value = S.volume;
+  $('#volRange').style.setProperty('--vol-pct', pct);
+  $('#miniVol').style.setProperty('--vol-pct', pct);
   document.body.classList.toggle('is-muted', S.muted);
   store.set('volume', S.volume);
 }
+$('#volRange').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
+$('#miniVol').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
 $('#volRange').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
 $('#miniVol').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
 $('#btnMute').addEventListener('click', () => {
