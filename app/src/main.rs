@@ -6,31 +6,30 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, WebviewWindow};
 
-/// The window width (logical px) before full screen, so leaving full screen returns to it.
-static LAST_W: AtomicU32 = AtomicU32::new(800);
-/// Small enough for Windows Snap (half / quarter / thirds of the screen at any display scaling).
-const MIN_W: f64 = 360.0;
-/// The S preset (about a messenger window).
-const DEFAULT_W: f64 = 800.0;
+/// The window size (logical px) before full screen, so leaving full screen returns to it.
+static LAST_W: AtomicU32 = AtomicU32::new(1280);
+static LAST_H: AtomicU32 = AtomicU32::new(800);
+const MIN_W: f64 = 920.0;
+const MIN_H: f64 = 620.0;
+const DEFAULT_W: f64 = 1280.0;
+const DEFAULT_H: f64 = 800.0;
 
-/// Resize to a width (16:9 kept); the window can then be dragged bigger or smaller freely, never below MIN_W.
-fn size_to(window: &WebviewWindow, w: f64) {
-    let h = (w * 9.0 / 16.0).round();
+/// Resize to a width and height; the window can be dragged freely, never below MIN_W x MIN_H.
+fn size_to(window: &WebviewWindow, w: f64, h: f64) {
     let _ = window.set_max_size(None::<tauri::LogicalSize<f64>>);
-    let _ = window.set_min_size(Some(tauri::LogicalSize::new(MIN_W, (MIN_W * 9.0 / 16.0).round())));
-    let _ = window.set_size(tauri::LogicalSize::new(w, h));
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(MIN_W, MIN_H)));
+    let _ = window.set_size(tauri::LogicalSize::new(w.max(MIN_W), h.max(MIN_H)));
 }
 
-/// Window keys drawn on the device (the window has no system title bar).
+/// Window keys drawn on the app header (the window has no system title bar).
 #[tauri::command]
 fn window_action(window: WebviewWindow, action: String) {
     let _ = match action.as_str() {
         "minimize" => window.minimize(),
-        // the "max" key (and a double click on the chassis) maximizes like any Windows window, so Snap works too
         "maximize" => {
             if window.is_fullscreen().unwrap_or(false) {
                 let r = window.set_fullscreen(false);
-                size_to(&window, LAST_W.load(Ordering::Relaxed) as f64);
+                size_to(&window, LAST_W.load(Ordering::Relaxed) as f64, LAST_H.load(Ordering::Relaxed) as f64);
                 r
             } else if window.is_maximized().unwrap_or(false) {
                 window.unmaximize()
@@ -38,18 +37,17 @@ fn window_action(window: WebviewWindow, action: String) {
                 window.maximize()
             }
         }
-        // F11: full screen and back
         "fullscreen" => {
             let on = window.is_fullscreen().unwrap_or(false);
             if on {
                 let r = window.set_fullscreen(false);
-                size_to(&window, LAST_W.load(Ordering::Relaxed) as f64);
+                size_to(&window, LAST_W.load(Ordering::Relaxed) as f64, LAST_H.load(Ordering::Relaxed) as f64);
                 r
             } else {
-                // remember the size to come back to; size limits would also clamp the full-screen window
                 if !window.is_maximized().unwrap_or(false) {
                     if let (Ok(sz), Ok(sf)) = (window.inner_size(), window.scale_factor()) {
                         LAST_W.store((sz.width as f64 / sf).round() as u32, Ordering::Relaxed);
+                        LAST_H.store((sz.height as f64 / sf).round() as u32, Ordering::Relaxed);
                     }
                 }
                 let _ = window.set_min_size(None::<tauri::LogicalSize<f64>>);
@@ -57,6 +55,7 @@ fn window_action(window: WebviewWindow, action: String) {
                 window.set_fullscreen(true)
             }
         }
+        "hide" => window.hide(),
         "close" => window.close(),
         _ => Ok(()),
     };
@@ -333,24 +332,34 @@ fn start_drag(window: WebviewWindow) {
     }
 }
 
-/// Window size: a preset (S 800x450 — about a messenger window, M 1120, L 1440, XL 1920) or a width in logical px
-/// (the size the user last dragged it to).
+/// Open an external http(s) URL in the user's default browser.
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("invalid url".into());
+    }
+    open_external(&url);
+    Ok(())
+}
+
+/// Window size preset or custom dimensions.
 #[tauri::command]
 fn set_size(window: WebviewWindow, size: String) -> String {
-    let want: f64 = match size.as_str() {
-        "m" => 1120.0,
-        "l" => 1440.0,
-        "xl" => 1920.0,
-        "s" => DEFAULT_W,
-        n => n.parse::<f64>().unwrap_or(DEFAULT_W),
+    let (want_w, want_h): (f64, f64) = match size.as_str() {
+        "s" => (960.0, 640.0),
+        "m" => (1280.0, 800.0),
+        "l" => (1440.0, 900.0),
+        "xl" => (1720.0, 1000.0),
+        _ => (DEFAULT_W, DEFAULT_H),
     };
-    let w = want.max(MIN_W).min(fit_width(&window).max(MIN_W));
-    let h = w * 9.0 / 16.0;
+    let (max_w, max_h) = fit_bounds(&window);
+    let w = want_w.max(MIN_W).min(max_w.max(MIN_W));
+    let h = want_h.max(MIN_H).min(max_h.max(MIN_H));
     let _ = window.set_fullscreen(false);
     if window.is_maximized().unwrap_or(false) { let _ = window.unmaximize(); }
     LAST_W.store(w as u32, Ordering::Relaxed);
-    size_to(&window, w);
-    // centre in the work area (above the taskbar), not on the whole screen
+    LAST_H.store(h as u32, Ordering::Relaxed);
+    size_to(&window, w, h);
     if let Ok(Some(m)) = window.current_monitor() {
         let sf = m.scale_factor();
         let wa = m.work_area();
@@ -358,18 +367,17 @@ fn set_size(window: WebviewWindow, size: String) -> String {
         let (aw, ah) = (wa.size.width as f64 / sf, wa.size.height as f64 / sf);
         let _ = window.set_position(tauri::LogicalPosition::new(ax + ((aw - w) / 2.0).max(0.0), ay + ((ah - h) / 2.0).max(0.0)));
     }
-    format!("{}", w as i32)
+    format!("{}x{}", w as i32, h as i32)
 }
 
-/// The widest 16:9 window that fits the monitor's work area.
-fn fit_width(window: &WebviewWindow) -> f64 {
+/// The monitor's work area in logical px.
+fn fit_bounds(window: &WebviewWindow) -> (f64, f64) {
     if let Ok(Some(m)) = window.current_monitor() {
         let sf = m.scale_factor();
         let sz = m.work_area().size;
-        let (mw, mh) = (sz.width as f64 / sf, sz.height as f64 / sf);
-        return mw.min(mh * 16.0 / 9.0).floor();
+        return ((sz.width as f64 / sf).floor(), (sz.height as f64 / sf).floor());
     }
-    1920.0
+    (1920.0, 1080.0)
 }
 
 #[tauri::command]
@@ -377,34 +385,14 @@ fn is_maximized(window: WebviewWindow) -> bool {
     window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false)
 }
 
-/// Windows: while the user drags an edge the window keeps 16:9 (Snap and maximize place it freely, the page then
-/// fits the device into whatever shape it got), and it gets the rounded corners of Windows 11.
+/// Windows: Snap styles, Win11 rounded corners, and free resizing (no 16:9 aspect lock).
 #[cfg(windows)]
 mod native {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT};
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
-    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_STYLE, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT,
-        WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_SIZING, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
-        WS_THICKFRAME,
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_STYLE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
     };
-
-    unsafe extern "system" fn keep_aspect(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-        if msg == WM_SIZING && lp != 0 {
-            let r = &mut *(lp as *mut RECT);
-            let w = r.right - r.left;
-            let h = r.bottom - r.top;
-            match wp as u32 {
-                WMSZ_TOP | WMSZ_BOTTOM => r.right = r.left + h * 16 / 9,
-                WMSZ_TOPLEFT | WMSZ_TOPRIGHT => r.top = r.bottom - w * 9 / 16,
-                WMSZ_LEFT | WMSZ_RIGHT | WMSZ_BOTTOMLEFT | WMSZ_BOTTOMRIGHT => r.bottom = r.top + w * 9 / 16,
-                _ => {}
-            }
-            return 1;
-        }
-        DefSubclassProc(hwnd, msg, wp, lp)
-    }
 
     /// Windows' own move loop from the cursor position: the same as grabbing a title bar (Snap included).
     pub fn drag_window(hwnd: isize) {
@@ -415,11 +403,11 @@ mod native {
             GetCursorPos(&mut pt);
             ReleaseCapture();
             let lp = ((pt.x as u16 as u32) | ((pt.y as u16 as u32) << 16)) as LPARAM;
-            PostMessageW(hwnd as HWND, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, lp);
+            PostMessageW(hwnd as HWND, WM_NCLBUTTONDOWN, HTCAPTION as windows_sys::Win32::Foundation::WPARAM, lp);
         }
     }
 
-    /// Hand a left-button drag on an edge to Windows' own sizing loop (WM_SIZING above keeps it 16:9).
+    /// Hand a left-button drag on an edge to Windows' own sizing loop.
     pub fn resize_drag(hwnd: isize, dir: &str) {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -435,29 +423,34 @@ mod native {
             GetCursorPos(&mut pt);
             ReleaseCapture();
             let lp = ((pt.x as u16 as u32) | ((pt.y as u16 as u32) << 16)) as LPARAM;
-            PostMessageW(hwnd as HWND, WM_NCLBUTTONDOWN, ht as WPARAM, lp);
+            PostMessageW(hwnd as HWND, WM_NCLBUTTONDOWN, ht as windows_sys::Win32::Foundation::WPARAM, lp);
         }
     }
 
     pub fn setup(hwnd: isize) {
         unsafe {
             let h = hwnd as HWND;
-            // the styles Windows looks at for Snap, Win+arrows and the Snap Layouts flyout
             let st = GetWindowLongPtrW(h, GWL_STYLE);
             SetWindowLongPtrW(h, GWL_STYLE, st | (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU) as isize);
-            SetWindowSubclass(h, Some(keep_aspect), 0x4b52, 0);
             let pref: i32 = DWMWCP_ROUND;
             DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const i32 as *const core::ffi::c_void, 4);
-            // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE: no 1 px accent/white frame around the device
-            let none: u32 = 0xFFFF_FFFE;
-            DwmSetWindowAttribute(h, 34, &none as *const u32 as *const core::ffi::c_void, 4);
+        }
+    }
+}
+
+fn toggle_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
         }
     }
 }
 
 fn main() {
-    // Linux: WebKitGTK's DMA-BUF renderer leaves the window black or frozen on many GPUs / VMs (NVIDIA, Wayland,
-    // older Mesa); the plain GL path draws everywhere
     #[cfg(target_os = "linux")]
     {
         if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
@@ -467,21 +460,49 @@ fn main() {
     #[cfg(windows)]
     register_scheme();
     tauri::Builder::default()
-        // a second copy (started by a kawaii:// link) hands its arguments over and quits
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             for a in &argv { kid_link(a); }
-            if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
+            if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, kid_login, kid_take, kid_open, kid_api, kid_public, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, kid_login, kid_take, kid_open, kid_api, kid_public, update_check, update_install])
         .setup(|app| {
+            use tauri::Emitter;
+            use tauri::menu::{Menu, MenuItem};
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
             if let Some(w) = app.get_webview_window("main") {
-                // the window is transparent and the device rounds its own corners (Windows does not round borderless windows)
-                let _ = w.set_shadow(false);
+                let _ = w.set_shadow(true);
                 #[cfg(windows)]
                 if let Ok(h) = w.hwnd() {
                     native::setup(h.0 as isize);
                 }
+            }
+            if let Ok(menu) = Menu::with_items(app, &[
+                &MenuItem::with_id(app, "show", "Ochish / Yashirish", true, None::<&str>)?,
+                &MenuItem::with_id(app, "toggle", "Ijro / Pauza", true, None::<&str>)?,
+                &MenuItem::with_id(app, "next", "Keyingi qo'shiq", true, None::<&str>)?,
+                &MenuItem::with_id(app, "quit", "Chiqish", true, None::<&str>)?,
+            ]) {
+                let mut builder = TrayIconBuilder::new()
+                    .menu(&menu)
+                    .tooltip("Kawaii Radio")
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, ev| match ev.id.as_ref() {
+                        "show" => toggle_window(app),
+                        "toggle" => { let _ = app.emit("tray-toggle", ()); }
+                        "next" => { let _ = app.emit("tray-next", ()); }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, ev| {
+                        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                            toggle_window(tray.app_handle());
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    builder = builder.icon(icon.clone());
+                }
+                let _ = builder.build(app);
             }
             Ok(())
         })
