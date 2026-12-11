@@ -52,31 +52,11 @@
       <div class="tb-center">
         <div class="mode-pill" id="modePill" role="tablist" aria-label="Rejim">
           <button type="button" class="mp-btn is-on" data-mode="live"><i class="mp-dot"></i>EFIR</button>
-          <button type="button" class="mp-btn" data-mode="pick">OʻZ TANLOVIM</button>
+          <button type="button" class="mp-btn" data-mode="pick">TANLOV</button>
         </div>
       </div>
 
       <div class="tb-right">
-        <div class="scene-wrap">
-          <button type="button" class="tb-pill-btn" id="btnScene" title="Fon sahnasi va effektlar">
-            <span class="sc-dot"></span>
-            <span id="sceneLabel">Avto</span>
-            <svg class="sc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="scene-pop" id="scenePopover" hidden>
-            <div class="sp-weather-badge" id="spWeatherBadge">Joylashuv aniqlanmoqda…</div>
-            <div class="sp-cap">VAQT VA FON</div>
-            <div class="sp-grid" id="sceneGrid"></div>
-            <div class="sp-sep"></div>
-            <div class="sp-cap">OB-HAVO</div>
-            <div class="sp-grid sp-grid-3" id="weatherGrid"></div>
-            <div class="sp-sep"></div>
-            <div class="sp-row">
-              <span>Piksel-nuqta effekti</span>
-              <button type="button" class="switch is-on" id="popDotToggle"></button>
-            </div>
-          </div>
-        </div>
         <button type="button" class="tb-icon-btn" id="btnZen" title="Zen rejim (Z)">
           <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
@@ -128,7 +108,7 @@
           <div class="hud-deck">
             <div class="disc-wrap">
               <div class="disc-glow"></div>
-              <canvas id="vinylCanvas" width="368" height="368"></canvas>
+              <canvas id="vinylCanvas" width="420" height="420"></canvas>
               <button type="button" class="disc-hit" id="discToggle" aria-label="Ijro / Pauza"></button>
             </div>
 
@@ -147,12 +127,6 @@
                     <span class="l-txt" id="listenersTxt">tinglayapti</span>
                   </div>
                 </div>
-              </div>
-
-              <div class="progress-row">
-                <span class="mono-time" id="posTime">0:00</span>
-                <canvas id="pixelBar" class="pixel-bar" height="12"></canvas>
-                <span class="mono-time end" id="durTime">0:00</span>
               </div>
 
               <div class="deck-controls">
@@ -174,15 +148,20 @@
                   <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                 </button>
 
-                <div class="vol-wrap">
+                <div class="vol-wrap" id="volWrap">
                   <button type="button" class="vol-btn" id="btnMute" title="Ovozni o'chirish (M)">
                     <svg class="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                     <svg class="i-mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
                   </button>
-                  <canvas id="volCanvas" class="vol-canvas" width="108" height="20" title="Ovoz balandligi"></canvas>
-                  <span class="vol-pct" id="volPct">75%</span>
+                  <input type="range" id="volRange" class="vol-slider" min="0" max="1" step="0.01" value="0.75" aria-label="Ovoz balandligi">
                 </div>
                 <canvas id="specCanvas" class="spec-canvas" width="96" height="18"></canvas>
+              </div>
+
+              <div class="progress-row">
+                <span class="mono-time" id="posTime">0:00</span>
+                <canvas id="pixelBar" class="pixel-bar" height="12"></canvas>
+                <span class="mono-time end" id="durTime">0:00</span>
               </div>
             </div>
           </div>

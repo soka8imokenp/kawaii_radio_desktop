@@ -114,47 +114,8 @@ function applyTheme() {
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setDotMatrix(S.dotMatrix);
   window.KawaiiScene?.setWeather(activeWeatherKind());
-  const lbl = SCENE_MODES.find(([k]) => k === S.sceneMode)?.[1] || 'Jonli';
-  if ($('#sceneLabel')) {
-    const wIcon = activeWeatherKind() === 'rain' ? ' · 🌧' : activeWeatherKind() === 'snow' ? ' · ❄' : activeWeatherKind() === 'storm' ? ' · ⛈' : '';
-    $('#sceneLabel').textContent = lbl + wIcon;
-  }
-  if ($('#popDotToggle')) $('#popDotToggle').classList.toggle('is-on', S.dotMatrix);
   if (spec) spec.dark = isDark;
-  renderScenePopover();
-}
-
-function renderScenePopover() {
-  const badge = $('#spWeatherBadge');
-  if (badge) {
-    if (liveWeather) {
-      badge.textContent = `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`;
-    } else {
-      badge.textContent = 'Joylashuv aniqlanmoqda…';
-    }
-  }
-  const grid = $('#sceneGrid');
-  if (grid) {
-    grid.innerHTML = SCENE_MODES.map(([k, lbl]) =>
-      `<button type="button" class="sp-opt ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`
-    ).join('');
-    $$('.sp-opt', grid).forEach((b) => b.addEventListener('click', () => {
-      S.sceneMode = b.dataset.sc;
-      store.set('sceneMode', S.sceneMode);
-      applyTheme();
-    }));
-  }
-  const wGrid = $('#weatherGrid');
-  if (wGrid) {
-    wGrid.innerHTML = WEATHER_MODES.map(([k, lbl]) =>
-      `<button type="button" class="sp-opt ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`
-    ).join('');
-    $$('.sp-opt', wGrid).forEach((b) => b.addEventListener('click', () => {
-      S.weatherOverride = b.dataset.wt;
-      store.set('weatherOverride', S.weatherOverride);
-      applyTheme();
-    }));
-  }
+  if (S.view === 'settings') renderSettings();
 }
 
 async function refreshWeather() {
@@ -166,26 +127,6 @@ async function refreshWeather() {
     }
   } catch {}
 }
-
-$('#btnScene')?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const pop = $('#scenePopover');
-  if (!pop) return;
-  pop.hidden = !pop.hidden;
-  if (!pop.hidden) renderScenePopover();
-});
-
-$('#popDotToggle')?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  S.dotMatrix = !S.dotMatrix;
-  store.set('dotMatrix', S.dotMatrix);
-  applyTheme();
-});
-
-document.addEventListener('click', (e) => {
-  const pop = $('#scenePopover');
-  if (pop && !pop.hidden && !e.target.closest('.scene-wrap')) pop.hidden = true;
-});
 
 function toggleZen() {
   S.zen = !S.zen;
@@ -226,6 +167,7 @@ function toast(msg) {
 /* ───────────── Audio & Canvas Visuals */
 const audio = $('#audio');
 audio.volume = S.volume;
+$('#volRange').value = S.volume;
 $('#miniVol').value = S.volume;
 
 const vinyl = new window.VinylDisc($('#vinylCanvas'));
@@ -234,7 +176,6 @@ const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
   audio.currentTime = pct * audio.duration;
 });
 const spec = new window.SpectrumBar($('#specCanvas'));
-const pixelVol = new window.PixelVolume($('#volCanvas'), (v) => setVolume(v));
 
 let actx = null, analyser = null, srcNode = null;
 function ensureAnalyser() {
@@ -258,23 +199,25 @@ function setVolume(v) {
   S.muted = S.volume === 0;
   audio.volume = S.muted ? 0 : S.volume;
   const pct = (S.volume * 100).toFixed(1) + '%';
+  $('#volRange').value = S.volume;
   $('#miniVol').value = S.volume;
+  $('#volRange').style.setProperty('--vol-pct', pct);
   $('#miniVol').style.setProperty('--vol-pct', pct);
-  if ($('#volPct')) $('#volPct').textContent = S.muted ? '0%' : Math.round(S.volume * 100) + '%';
-  pixelVol.setState(S.volume, S.muted);
   document.body.classList.toggle('is-muted', S.muted);
   store.set('volume', S.volume);
 }
+$('#volRange').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
 $('#miniVol').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
-pixelVol.setState(S.volume, S.muted);
-if ($('#volPct')) $('#volPct').textContent = Math.round(S.volume * 100) + '%';
 
+$('#volRange').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
 $('#miniVol').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
+$('#volWrap')?.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  setVolume(S.volume + (e.deltaY < 0 ? 0.05 : -0.05));
+}, { passive: false });
 $('#btnMute').addEventListener('click', () => {
   S.muted = !S.muted;
   audio.volume = S.muted ? 0 : S.volume;
-  pixelVol.setState(S.volume, S.muted);
-  if ($('#volPct')) $('#volPct').textContent = S.muted ? '0%' : Math.round(S.volume * 100) + '%';
   document.body.classList.toggle('is-muted', S.muted);
 });
 
@@ -1593,6 +1536,10 @@ async function renderProfile() {
 
 function renderSettings() {
   const root = $('#settingsRoot');
+  const wBadge = liveWeather
+    ? `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`
+    : 'Joylashuv aniqlanmoqda…';
+
   root.innerHTML = `
     <div class="pg-head">
       <div>
@@ -1603,21 +1550,37 @@ function renderSettings() {
     </div>
     <div class="card-box">
       <div class="set-row">
-        <div><div class="set-t">Fon sahnasi</div><div class="set-d">Piksel-nuqtali Kamakura bekati yoki bulutlar</div></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <div>
+          <div class="set-t">Fon sahnasi va vaqt</div>
+          <div class="set-d">${esc(wBadge)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
           ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
         </div>
+      </div>
+      <div class="set-row">
+        <div>
+          <div class="set-t">Ob-havo effekti</div>
+          <div class="set-d">Avtomatik joylashuv boʻyicha yoki qoʻlda tanlang</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
+          ${WEATHER_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`).join('')}
+        </div>
+      </div>
+      <div class="set-row">
+        <div><div class="set-t">Piksel-nuqta effekti</div><div class="set-d">Sahna ustida LED piksel toʻri</div></div>
+        <button type="button" class="switch ${S.dotMatrix ? 'is-on' : ''}" id="setDotMatrix"></button>
       </div>
       <div class="set-row">
         <div><div class="set-t">Qorongʻi mavzu</div><div class="set-d">Qora / oq interfeys</div></div>
         <button type="button" class="switch ${S.theme !== 'light' ? 'is-on' : ''}" id="setTheme"></button>
       </div>
       <div class="set-row">
-        <div><div class="set-t">Piksel bulutlar</div><div class="set-d">Kawaii uslubidagi jonli fon (OrangeClouds)</div></div>
+        <div><div class="set-t">Piksel bulutlar</div><div class="set-d">«Bulut» fon rejimida jonli bulutlar</div></div>
         <button type="button" class="switch ${S.clouds ? 'is-on' : ''}" id="setClouds"></button>
       </div>
       <div class="set-row">
-        <div><div class="set-t">Spektr analizatori</div><div class="set-d">Pleyer ostida jonli tovush nuqtalari</div></div>
+        <div><div class="set-t">Spektr analizatori</div><div class="set-d">Pleyer yonida jonli tovush nuqtalari</div></div>
         <button type="button" class="switch ${S.viz ? 'is-on' : ''}" id="setViz"></button>
       </div>
       <div class="set-row">
@@ -1632,7 +1595,7 @@ function renderSettings() {
       <div class="set-row"><span class="set-t">Ijro / Pauza</span><span class="chip">Space</span></div>
       <div class="set-row"><span class="set-t">Stansiyalar (J-POP / OST / RIOT)</span><span class="chip">1 · 2 · 3</span></div>
       <div class="set-row"><span class="set-t">Ovoz balandligi / Oʻchirish</span><span class="chip">↑ · ↓ · M</span></div>
-      <div class="set-row"><span class="set-t">Sevimli / Qidiruv</span><span class="chip">L · Ctrl+K</span></div>
+      <div class="set-row"><span class="set-t">Zen rejim / Sevimli / Qidiruv</span><span class="chip">Z · L · Ctrl+K</span></div>
       <div class="set-row"><span class="set-t">Toʻliq ekran</span><span class="chip">F11</span></div>
     </div>
   `;
@@ -1644,6 +1607,18 @@ function renderSettings() {
     applyTheme();
     renderSettings();
   }));
+  $$('[data-wt]', root).forEach((b) => b.addEventListener('click', () => {
+    S.weatherOverride = b.dataset.wt;
+    store.set('weatherOverride', S.weatherOverride);
+    applyTheme();
+    renderSettings();
+  }));
+  $('#setDotMatrix', root).addEventListener('click', () => {
+    S.dotMatrix = !S.dotMatrix;
+    store.set('dotMatrix', S.dotMatrix);
+    applyTheme();
+    renderSettings();
+  });
   $('#setTheme', root).addEventListener('click', () => {
     S.theme = S.theme === 'dark' ? 'light' : 'dark';
     store.set('theme', S.theme);

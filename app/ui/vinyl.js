@@ -1,4 +1,4 @@
-/* Kawaii Radio — Premium Tactile Vinyl Disc with Pivoting Tonearm, 2-Row Pixel Progress Bar, and Spectrum */
+/* Kawaii Radio — Vinyl Disc (95% cover, 5% vinyl rim), 2-Row Pixel Progress Bar, and Spectrum */
 'use strict';
 
 function trailAlpha(i, filled, t) {
@@ -13,7 +13,6 @@ class VinylDisc {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
     this.angle = 0;
-    this.armAngle = 0; // 0 = parked, 1 = on groove
     this.playing = false;
     this.progress = 0;
     this.dark = true;
@@ -49,18 +48,16 @@ class VinylDisc {
     const dt = this.lastTs ? Math.min(0.1, (now - this.lastTs) / 1000) : 0;
     this.lastTs = now;
     if (this.playing) {
-      this.angle = (this.angle + dt * 10 * Math.PI / 180) % (Math.PI * 2);
+      this.angle = (this.angle + dt * 9 * Math.PI / 180) % (Math.PI * 2);
       this.t += dt;
     }
-    const targetArm = this.playing ? 1 : 0;
-    this.armAngle += (targetArm - this.armAngle) * Math.min(1, dt * 8);
     if (this.fade < 1) {
       this.fade = Math.min(1, this.fade + dt * 2.5);
       if (this.fade >= 1) this.prevImg = null;
     }
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssSize = this.cv.clientWidth || 184;
+    const cssSize = this.cv.clientWidth || 210;
     const pxSize = Math.round(cssSize * dpr);
     if (this.cv.width !== pxSize || this.cv.height !== pxSize) {
       this.cv.width = pxSize;
@@ -72,11 +69,11 @@ class VinylDisc {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssSize, cssSize);
 
-    const cx = cssSize * 0.48;
-    const cy = cssSize * 0.52;
+    const cx = cssSize / 2;
+    const cy = cssSize / 2;
     const cell = 2.6;
-    const ringR = cssSize * 0.44;
-    const n = Math.max(24, Math.floor((2 * Math.PI * ringR) / (cell + 1.6)));
+    const ringR = cssSize / 2 - 4;
+    const n = Math.max(28, Math.floor((2 * Math.PI * ringR) / (cell + 1.6)));
     const filled = this.progress * n;
     const at = Math.min(n - 1, Math.floor(filled));
     const emptyCol = 'rgba(255,255,255,0.12)';
@@ -100,40 +97,40 @@ class VinylDisc {
       ctx.restore();
     }
 
-    // 2. Glossy Black Vinyl Disc with Metallic Rim
-    const discR = ringR - 8;
+    // 2. Glossy Black Vinyl Rim (5% outer rim)
+    const discR = ringR - 7;
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 20;
+    ctx.shadowBlur = 22;
     ctx.shadowOffsetY = 8;
     ctx.beginPath();
     ctx.arc(cx, cy, discR, 0, Math.PI * 2);
-    ctx.fillStyle = '#0b0b0f';
+    ctx.fillStyle = '#0c0c10';
     ctx.fill();
     ctx.restore();
 
-    // Beveled outer metallic edge
+    // Beveled metallic rim highlight
     const rimGrad = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR, cy + discR);
-    rimGrad.addColorStop(0, 'rgba(255,255,255,0.22)');
-    rimGrad.addColorStop(0.5, 'rgba(255,255,255,0.04)');
-    rimGrad.addColorStop(1, 'rgba(255,159,64,0.22)');
+    rimGrad.addColorStop(0, 'rgba(255,255,255,0.24)');
+    rimGrad.addColorStop(0.5, 'rgba(255,255,255,0.05)');
+    rimGrad.addColorStop(1, 'rgba(255,159,64,0.24)');
     ctx.beginPath();
     ctx.arc(cx, cy, discR - 0.7, 0, Math.PI * 2);
     ctx.strokeStyle = rimGrad;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Micro-grooves
-    const labelR = discR * 0.74;
-    let g = labelR + 2;
+    // 95% Cover Label
+    const labelR = discR * 0.94;
+    let g = labelR + 1.5;
     let k = 0;
-    while (g < discR - 2.5) {
+    while (g < discR - 1.5) {
       ctx.beginPath();
       ctx.arc(cx, cy, g, 0, Math.PI * 2);
-      ctx.strokeStyle = k % 4 === 0 ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.03)';
+      ctx.strokeStyle = k % 2 === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.04)';
       ctx.lineWidth = 0.65;
       ctx.stroke();
-      g += 1.65 + ((k * 5) % 3) * 0.25;
+      g += 1.6;
       k++;
     }
 
@@ -158,15 +155,15 @@ class VinylDisc {
     if (this.prevImg && this.fade < 1) drawCover(this.prevImg, 1 - this.fade);
     if (this.coverImg) drawCover(this.coverImg, this.fade);
 
-    // Inner label vignette & border
-    const innerRing = ctx.createRadialGradient(cx, cy, labelR * 0.65, cx, cy, labelR);
+    // Subtle edge shadow on cover
+    const innerRing = ctx.createRadialGradient(cx, cy, labelR * 0.78, cx, cy, labelR);
     innerRing.addColorStop(0, 'transparent');
-    innerRing.addColorStop(1, 'rgba(0,0,0,0.42)');
+    innerRing.addColorStop(1, 'rgba(0,0,0,0.34)');
     ctx.fillStyle = innerRing;
     ctx.fillRect(cx - labelR, cy - labelR, labelR * 2, labelR * 2);
     ctx.restore();
 
-    // 4. Anisotropic Gloss Reflections (fixed light + warm orange sheen)
+    // 4. Anisotropic Gloss Reflections (white + warm orange)
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, discR, 0, Math.PI * 2);
@@ -183,85 +180,20 @@ class VinylDisc {
       ctx.fillStyle = grad;
       ctx.fill();
     };
-    drawSlice(-0.95, -0.35, 'rgba(255,255,255,0.16)');
-    drawSlice(2.15, 2.75, 'rgba(255,159,64,0.20)');
+    drawSlice(-0.95, -0.35, 'rgba(255,255,255,0.14)');
+    drawSlice(2.15, 2.75, 'rgba(255,159,64,0.18)');
     ctx.restore();
 
-    // 5. Brushed Chrome Center Spindle
+    // 5. Minimal Center Spindle Hole (like kawaii-anime-app)
     ctx.beginPath();
-    ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fill();
-    const spGrad = ctx.createLinearGradient(cx - 5, cy - 5, cx + 5, cy + 5);
-    spGrad.addColorStop(0, '#f4f4f6');
-    spGrad.addColorStop(0.5, '#9ea0aa');
-    spGrad.addColorStop(1, '#585a64');
-    ctx.beginPath();
-    ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
-    ctx.fillStyle = spGrad;
+    ctx.arc(cx, cy, labelR * 0.055, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+    ctx.arc(cx, cy, labelR * 0.032, 0, Math.PI * 2);
     ctx.fillStyle = '#090a0e';
     ctx.fill();
 
-    // 6. Pivoting Metallic Tonearm (top-right)
-    const pivotX = cssSize * 0.88;
-    const pivotY = cssSize * 0.14;
-    const armLen = cssSize * 0.50;
-    const rot = -0.38 + this.armAngle * 0.42; // parked -> on vinyl groove
-
-    ctx.save();
-    ctx.translate(pivotX, pivotY);
-    ctx.rotate(rot);
-
-    // Arm shadow
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.65)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 3;
-    ctx.strokeStyle = '#c8cad4';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.lineTo(0, -armLen * 0.72);
-    ctx.lineTo(-9, -armLen * 0.92);
-    ctx.stroke();
-    ctx.restore();
-
-    // Counterweight
-    ctx.fillStyle = '#2a2c34';
-    ctx.fillRect(-4.5, 5, 9, 10);
-    ctx.fillStyle = '#8b8f9c';
-    ctx.fillRect(-4.5, 5, 9, 2);
-
-    // Headshell & glowing orange cartridge dot
-    ctx.save();
-    ctx.translate(-9, -armLen * 0.92);
-    ctx.rotate(-0.35);
-    ctx.fillStyle = '#1c1d24';
-    ctx.fillRect(-3.5, -9, 7, 11);
-    ctx.beginPath();
-    ctx.arc(0, -6, 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = this.playing ? '#FF9F40' : '#555';
-    ctx.fill();
-    ctx.restore();
-
-    // Pivot base
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
-    ctx.fillStyle = '#1c1d24';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#d4d6e0';
-    ctx.fill();
-
-    ctx.restore();
     ctx.restore();
   }
 }
@@ -395,68 +327,6 @@ class SpectrumBar {
   }
 }
 
-class PixelVolume {
-  constructor(canvas, onChange) {
-    this.cv = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.value = 0.75;
-    this.muted = false;
-    let dragging = false;
-
-    const emit = (e) => {
-      const r = this.cv.getBoundingClientRect();
-      const v = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-      if (onChange) onChange(v);
-    };
-    this.cv.addEventListener('mousedown', (e) => { dragging = true; emit(e); });
-    window.addEventListener('mousemove', (e) => { if (dragging) emit(e); });
-    window.addEventListener('mouseup', () => { dragging = false; });
-    this.cv.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      if (onChange) onChange(Math.max(0, Math.min(1, this.value + (e.deltaY < 0 ? 0.05 : -0.05))));
-    }, { passive: false });
-  }
-
-  setState(value, muted) {
-    this.value = Math.max(0, Math.min(1, value));
-    this.muted = !!muted;
-    this.draw();
-  }
-
-  draw() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = this.cv.clientWidth || 108;
-    const h = 20;
-    if (this.cv.width !== Math.round(w * dpr) || this.cv.height !== Math.round(h * dpr)) {
-      this.cv.width = Math.round(w * dpr);
-      this.cv.height = Math.round(h * dpr);
-    }
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, w, h);
-
-    const bars = 16;
-    const bw = 4;
-    const gap = (w - bars * bw) / (bars - 1);
-    const active = this.muted ? 0 : Math.round(this.value * bars);
-
-    for (let i = 0; i < bars; i++) {
-      const barH = Math.round(5 + (i / (bars - 1)) * 13);
-      const x = i * (bw + gap);
-      const y = h - barH;
-      if (i < active) {
-        ctx.fillStyle = (i === active - 1) ? '#FFFFFF' : `rgba(255, 159, 64, ${(0.55 + 0.45 * (i / bars)).toFixed(2)})`;
-      } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-      }
-      ctx.fillRect(x, y, bw, barH);
-    }
-    ctx.restore();
-  }
-}
-
 window.VinylDisc = VinylDisc;
 window.PixelBar = PixelBar;
 window.SpectrumBar = SpectrumBar;
-window.PixelVolume = PixelVolume;

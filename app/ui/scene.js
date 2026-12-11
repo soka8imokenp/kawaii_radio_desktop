@@ -282,9 +282,9 @@ window.KawaiiScene = (() => {
     return tex;
   }
 
-  loadTex(0, 'assets/scene-sunset.webp');
-  loadTex(1, 'assets/scene-night.webp', 'assets/scene-sunset.webp');
-  loadTex(2, 'assets/scene-day.webp', 'assets/scene-sunset.webp');
+  const texSunset = loadTex(0, 'assets/scene-sunset.webp');
+  const texNight = loadTex(1, 'assets/scene-night.webp', 'assets/scene-sunset.webp');
+  const texDay = loadTex(2, 'assets/scene-day.webp', 'assets/scene-sunset.webp');
 
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexSunset'), 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexNight'), 1);
@@ -365,6 +365,13 @@ window.KawaiiScene = (() => {
     const wStorm = weather === 'storm' ? 1.0 : 0.0;
     const wFog = weather === 'fog' ? 1.0 : 0.0;
     const wCloudy = weather === 'cloudy' ? 1.0 : 0.0;
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texSunset);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texNight);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, texDay);
 
     gl.uniform2f(uRes, cv.width, cv.height);
     gl.uniform3f(uWeights, w[0], w[1], w[2]);
