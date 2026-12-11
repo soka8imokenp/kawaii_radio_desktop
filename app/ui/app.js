@@ -36,6 +36,8 @@ if (!localStorage.getItem('kr2.migrated')) {
 
 const S = {
   theme: store.get('theme', 'dark'),
+  sceneMode: store.get('sceneMode', 'auto'),
+  zen: false,
   station: store.get('station', 'jpop'),
   volume: store.get('volume', 0.75),
   muted: false,
@@ -62,21 +64,44 @@ const STATIONS = [
   { id: 'riot', name: 'RIOT FM', sub: 'League of Legends, Arcane, Valorant' },
 ];
 
-/* ───────────── Theme, Clouds & Window Chrome */
+/* ───────────── Theme, Scene, Clouds & Window Chrome */
+const SCENE_MODES = [
+  ['auto', 'Avto'],
+  ['sunset', 'Shom'],
+  ['night', 'Tun'],
+  ['day', 'Kunduz'],
+  ['clouds', 'Bulut'],
+  ['off', 'Sokin'],
+];
+
 function applyTheme() {
   const isDark = S.theme !== 'light';
   document.documentElement.classList.toggle('light', !isDark);
   document.documentElement.classList.toggle('dark', isDark);
+  const useClouds = S.sceneMode === 'clouds' && S.clouds;
   window.KawaiiClouds?.setTheme(isDark);
-  window.KawaiiClouds?.setEnabled(S.clouds);
+  window.KawaiiClouds?.setEnabled(useClouds);
+  window.KawaiiScene?.setTheme(isDark);
+  window.KawaiiScene?.setMode(S.sceneMode);
+  const lbl = SCENE_MODES.find(([k]) => k === S.sceneMode)?.[1] || 'Avto';
+  if ($('#sceneLabel')) $('#sceneLabel').textContent = lbl;
   if (spec) spec.dark = isDark;
 }
 
-$('#btnTheme').addEventListener('click', () => {
-  S.theme = S.theme === 'dark' ? 'light' : 'dark';
-  store.set('theme', S.theme);
+$('#btnScene')?.addEventListener('click', () => {
+  const idx = SCENE_MODES.findIndex(([k]) => k === S.sceneMode);
+  S.sceneMode = SCENE_MODES[(idx + 1) % SCENE_MODES.length][0];
+  store.set('sceneMode', S.sceneMode);
   applyTheme();
+  toast(`SAHNA · ${SCENE_MODES[(idx + 1) % SCENE_MODES.length][1].toUpperCase()}`);
 });
+
+function toggleZen() {
+  S.zen = !S.zen;
+  document.body.classList.toggle('is-zen', S.zen);
+  $('#btnZen')?.classList.toggle('is-on', S.zen);
+}
+$('#btnZen')?.addEventListener('click', toggleZen);
 
 // Window controls & drag/resize
 $('#winMin').addEventListener('click', () => invoke('window_action', { action: 'minimize' }));
@@ -656,21 +681,7 @@ $('#btnLike').addEventListener('click', () => toggleLike());
 $('#miniLike').addEventListener('click', () => toggleLike());
 $('#btnAddPl').addEventListener('click', () => { if (cur?.track) openAddToPlaylistModal(cur.track.id); });
 
-function renderSidebarPlaylists() {
-  const box = $('#sbPlaylists');
-  box.innerHTML = S.playlists.map((p) =>
-    `<button type="button" class="sb-pl" data-pl="${esc(p.id)}">
-      <span>${esc(p.name)}</span>
-      <span class="sb-pl-cnt">${(p.tracks || p.songs || []).length}</span>
-    </button>`
-  ).join('');
-  $$('.sb-pl', box).forEach((b) => {
-    b.addEventListener('click', () => {
-      S.libPage = 'pl:' + b.dataset.pl;
-      switchView('library');
-    });
-  });
-}
+function renderSidebarPlaylists() {}
 
 function createPlaylist(name) {
   const id = 'pl-' + Date.now().toString(36);
@@ -759,21 +770,14 @@ function openAddToPlaylistModal(tid) {
   });
 }
 
-$('#sbNewPlaylist').addEventListener('click', openCreatePlaylistModal);
-
 /* ───────────── Navigation & Views */
 function switchView(view) {
   S.view = view;
-  $$('#sidebar .sb-item').forEach((b) => b.classList.toggle('is-on', b.dataset.view === view));
+  $$('.tb-nav-btn[data-view]').forEach((b) => b.classList.toggle('is-on', b.dataset.view === view));
   $$('.view').forEach((v) => v.classList.toggle('is-on', v.id === 'view-' + view));
 
-  // Re-parent chat widget seamlessly
   const chatWidget = $('#chatWidget');
-  if (view === 'chat') {
-    chatWidget.hidden = false;
-    $('#fullChatSlot').appendChild(chatWidget);
-    scrollChatBottom();
-  } else if (view === 'efir' && S.rightPane === 'chat') {
+  if (view === 'efir' && S.rightPane === 'chat') {
     chatWidget.hidden = false;
     $('#sideChatSlot').appendChild(chatWidget);
     scrollChatBottom();
@@ -789,10 +793,13 @@ function switchView(view) {
   if (view === 'settings') renderSettings();
 }
 
-$$('#sidebar .sb-item').forEach((b) => {
+$('#btnHomeBrand')?.addEventListener('click', () => switchView('efir'));
+$$('.tb-nav-btn[data-view]').forEach((b) => {
   b.addEventListener('click', () => {
-    if (b.dataset.view === 'library') S.libPage = null;
-    switchView(b.dataset.view);
+    const target = b.dataset.view;
+    if (S.view === target) { switchView('efir'); return; }
+    if (target === 'library') S.libPage = null;
+    switchView(target);
   });
 });
 
@@ -808,7 +815,7 @@ $$('#rightTabs .r-tab').forEach((b) => {
       chatWidget.hidden = false;
       $('#sideChatSlot').appendChild(chatWidget);
       scrollChatBottom();
-    } else if (S.view === 'efir') {
+    } else {
       chatWidget.hidden = true;
     }
   });
@@ -947,6 +954,7 @@ async function renderLibrary() {
   root.innerHTML = `
     <div class="pg-head">
       <div>
+        <button type="button" class="btn-ghost" id="libHomeBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
         <h2 class="pg-title">Kutubxona</h2>
         <div class="pg-sub">${S.playlists.length} ta pleylist · ${S.liked.size} ta sevimli · ${kid.acc ? 'Kawaii ID bilan sinxron' : 'Faqat shu kompyuterda'}</div>
       </div>
@@ -990,6 +998,7 @@ async function renderLibrary() {
     </div>
   `;
 
+  $('#libHomeBack').addEventListener('click', () => switchView('efir'));
   $('#libNewPl').addEventListener('click', openCreatePlaylistModal);
   $('#plCreateCard').addEventListener('click', openCreatePlaylistModal);
   $('#tileLiked').addEventListener('click', () => { S.libPage = 'liked'; renderLibrary(); });
@@ -1003,7 +1012,12 @@ function renderSearch() {
   const root = $('#searchRoot');
   if (!$('#srchInp', root)) {
     root.innerHTML = `
-      <div class="pg-head"><h2 class="pg-title">Qidiruv</h2></div>
+      <div class="pg-head">
+        <div>
+          <button type="button" class="btn-ghost" id="srchBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
+          <h2 class="pg-title">Qidiruv</h2>
+        </div>
+      </div>
       <div class="search-bar">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="text" id="srchInp" placeholder="Qoʻshiq, ijrochi yoki janr…" value="${esc(S.searchQ)}">
@@ -1016,6 +1030,7 @@ function renderSearch() {
       </div>
       <div id="srchRes"></div>
     `;
+    $('#srchBack', root).addEventListener('click', () => switchView('efir'));
     $('#srchInp', root).addEventListener('input', (e) => {
       S.searchQ = e.target.value;
       updateSearchResults();
@@ -1054,8 +1069,6 @@ function updateSearchResults() {
   $$('.ar-bubble', box).forEach((el) => el.addEventListener('click', () => { S.libPage = 'ar:' + el.dataset.ar; switchView('library'); }));
   bindSongRows(box, list);
 }
-
-$('#btnQuickSearch').addEventListener('click', () => switchView('search'));
 
 /* ───────────── Chat WebSocket & Kawaii ID */
 function chatId() {
@@ -1262,7 +1275,6 @@ function connectChat() {
 function presence(m) {
   if (m.online == null) return;
   $('#chOnline').textContent = `${m.online} onlayn · ${m.live ?? 0} radioda`;
-  $('#sbOnline').textContent = m.online;
   $('#sideOnline').textContent = m.online;
   const n = m.live ?? m.online;
   $('#listenersNum').textContent = n;
@@ -1309,14 +1321,11 @@ function syncListening() {
 function updateAccountUI() {
   const a = kid.acc;
   const av = $('#sbAv');
+  if (!av) return;
   if (a) {
-    $('#sbUname').textContent = a.name || a.username;
-    $('#sbUsub').textContent = hasKp() ? 'Kawaii Pass' : '@' + (a.username || 'id');
     if (a.avatar) { av.style.backgroundImage = `url('${a.avatar}')`; av.textContent = ''; }
     else { av.style.backgroundImage = ''; av.textContent = (a.name || 'K')[0].toUpperCase(); }
   } else {
-    $('#sbUname').textContent = 'Kawaii ID';
-    $('#sbUsub').textContent = 'Kirish';
     av.style.backgroundImage = '';
     av.textContent = 'K';
   }
@@ -1433,7 +1442,12 @@ async function renderProfile() {
   const a = kid.acc;
 
   root.innerHTML = `
-    <div class="pg-head"><h2 class="pg-title">Profil</h2></div>
+    <div class="pg-head">
+      <div>
+        <button type="button" class="btn-ghost" id="profBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
+        <h2 class="pg-title">Profil</h2>
+      </div>
+    </div>
     <div class="card-box">
       <div class="prof-hero">
         <div class="prof-av" style="${a?.avatar ? `background-image:url('${a.avatar}')` : ''}">${a?.avatar ? '' : (a ? (a.name || 'K')[0].toUpperCase() : 'K')}</div>
@@ -1455,6 +1469,7 @@ async function renderProfile() {
     </div>
   `;
 
+  $('#profBack', root)?.addEventListener('click', () => switchView('efir'));
   $('#btnLogin', root)?.addEventListener('click', kidLogin);
   $('#btnLogout', root)?.addEventListener('click', async () => {
     try { const id = chatId(); await invoke('kid_api', { path: '/auth/logout', token: kid.token || '', uid: id.uid, key: id.key, body: null }); } catch {}
@@ -1481,9 +1496,19 @@ function renderSettings() {
   const root = $('#settingsRoot');
   root.innerHTML = `
     <div class="pg-head">
-      <div><h2 class="pg-title">Sozlamalar</h2><div class="pg-sub">Kawaii Radio Desktop v${VERSION} (redesign-v2)</div></div>
+      <div>
+        <button type="button" class="btn-ghost" id="setBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
+        <h2 class="pg-title">Sozlamalar</h2>
+        <div class="pg-sub">Kawaii Radio Desktop v${VERSION} (redesign-v2)</div>
+      </div>
     </div>
     <div class="card-box">
+      <div class="set-row">
+        <div><div class="set-t">Fon sahnasi</div><div class="set-d">Piksel-nuqtali Kamakura bekati yoki bulutlar</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
+        </div>
+      </div>
       <div class="set-row">
         <div><div class="set-t">Qorongʻi mavzu</div><div class="set-d">Qora / oq interfeys</div></div>
         <button type="button" class="switch ${S.theme !== 'light' ? 'is-on' : ''}" id="setTheme"></button>
@@ -1513,6 +1538,13 @@ function renderSettings() {
     </div>
   `;
 
+  $('#setBack', root).addEventListener('click', () => switchView('efir'));
+  $$('[data-sc]', root).forEach((b) => b.addEventListener('click', () => {
+    S.sceneMode = b.dataset.sc;
+    store.set('sceneMode', S.sceneMode);
+    applyTheme();
+    renderSettings();
+  }));
   $('#setTheme', root).addEventListener('click', () => {
     S.theme = S.theme === 'dark' ? 'light' : 'dark';
     store.set('theme', S.theme);
@@ -1548,13 +1580,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'F11') { e.preventDefault(); invoke('window_action', { action: 'fullscreen' }); return; }
-  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key === 'Escape') { closeModal(); if (S.view !== 'efir') switchView('efir'); return; }
   if (inInput) return;
 
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if (e.key === '1') tuneStation('jpop');
   else if (e.key === '2') tuneStation('ost');
   else if (e.key === '3') tuneStation('riot');
+  else if (e.key.toLowerCase() === 'z') toggleZen();
   else if (e.key.toLowerCase() === 'l') toggleLike();
   else if (e.key.toLowerCase() === 'm') $('#btnMute').click();
   else if (e.key === 'ArrowUp') { e.preventDefault(); setVolume(S.volume + 0.05); }

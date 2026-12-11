@@ -7,7 +7,15 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <!-- Full-bleed living backgrounds -->
   <canvas id="clouds" aria-hidden="true"></canvas>
+  <canvas id="sceneCanvas" aria-hidden="true"></canvas>
+
+  <!-- Directional atmospheric scrims (no boxes, center horizon stays open) -->
+  <div class="scrim scrim-top" aria-hidden="true"></div>
+  <div class="scrim scrim-left" aria-hidden="true"></div>
+  <div class="scrim scrim-right" aria-hidden="true"></div>
+  <div class="scrim scrim-bottom" aria-hidden="true"></div>
 
   <!-- Resize edge handles for frameless window -->
   <div id="rz" aria-hidden="true">
@@ -16,40 +24,61 @@
   </div>
 
   <div id="app">
-    <!-- Custom frameless title bar -->
+    <!-- Top Floating Rail -->
     <header id="titlebar">
       <div class="tb-left" data-drag>
-        <div class="tb-brand">
+        <button type="button" class="tb-brand" id="btnHomeBrand" title="Efir">
           <svg class="tb-logo" viewBox="0 0 28 28" aria-hidden="true">
             <circle cx="14" cy="14" r="12" fill="none" stroke="currentColor" stroke-width="2"/>
             <circle cx="14" cy="14" r="4.5" fill="var(--p)"/>
             <path d="M9.5 6.5L7.5 2.5M18.5 6.5L20.5 2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <span class="tb-name">KAWAII RADIO</span>
-          <span class="tb-badge">TEST</span>
+          <span class="tb-name">KAWAII</span>
+        </button>
+
+        <div class="st-tabs" id="stationTabs" role="tablist">
+          <button type="button" class="st-tab is-on" data-station="jpop">
+            <span>J-POP</span><span class="st-cnt" data-cnt="jpop" hidden>0</span>
+          </button>
+          <button type="button" class="st-tab" data-station="ost">
+            <span>OST</span><span class="st-cnt" data-cnt="ost" hidden>0</span>
+          </button>
+          <button type="button" class="st-tab" data-station="riot">
+            <span>RIOT</span><span class="st-cnt" data-cnt="riot" hidden>0</span>
+          </button>
         </div>
       </div>
 
       <div class="tb-center">
         <div class="mode-pill" id="modePill" role="tablist" aria-label="Rejim">
-          <button type="button" class="mp-btn is-on" data-mode="live">
-            <i class="mp-dot"></i>JONLI EFIR
-          </button>
-          <button type="button" class="mp-btn" data-mode="pick">
-            OʻZ TANLOVIM
-          </button>
+          <button type="button" class="mp-btn is-on" data-mode="live"><i class="mp-dot"></i>EFIR</button>
+          <button type="button" class="mp-btn" data-mode="pick">OʻZ TANLOVIM</button>
         </div>
       </div>
 
       <div class="tb-right">
-        <button type="button" class="tb-icon-btn" id="btnQuickSearch" title="Qidiruv (Ctrl+K)">
-          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <span class="kbd">Ctrl K</span>
+        <button type="button" class="tb-pill-btn" id="btnScene" title="Fon sahnasini almashtirish">
+          <span class="sc-dot"></span><span id="sceneLabel">Avto</span>
         </button>
-        <button type="button" class="tb-icon-btn" id="btnTheme" title="Mavzuni almashtirish">
-          <svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-          <svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <button type="button" class="tb-icon-btn" id="btnZen" title="Zen rejim (Z)">
+          <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
+
+        <div class="tb-sep"></div>
+
+        <button type="button" class="tb-nav-btn" data-view="library" title="Kutubxona">
+          <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        </button>
+        <button type="button" class="tb-nav-btn" data-view="search" title="Qidiruv (Ctrl+K)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+        <button type="button" class="tb-nav-btn" data-view="settings" title="Sozlamalar">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button type="button" class="tb-av-btn" id="sbUser" title="Kawaii ID / Profil">
+          <span class="sb-av" id="sbAv">K</span>
+        </button>
+
         <div class="win-ctls">
           <button type="button" class="win-btn" id="winMin" title="Yig'ish">
             <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6"/></svg>
@@ -64,91 +93,29 @@
       </div>
     </header>
 
-    <!-- Main body: Sidebar + Viewport -->
-    <div id="shell">
-      <aside id="sidebar">
-        <nav class="sb-nav" aria-label="Asosiy menyu">
-          <button type="button" class="sb-item is-on" data-view="efir">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
-            <span>Efir</span>
-          </button>
-          <button type="button" class="sb-item" data-view="library">
-            <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-            <span>Kutubxona</span>
-          </button>
-          <button type="button" class="sb-item" data-view="search">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <span>Qidiruv</span>
-          </button>
-          <button type="button" class="sb-item" data-view="chat">
-            <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span>Chat</span>
-            <span class="sb-pill" id="sbOnline">0</span>
-          </button>
-          <button type="button" class="sb-item" data-view="profile">
-            <svg viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span>Profil</span>
-          </button>
-          <button type="button" class="sb-item" data-view="settings">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            <span>Sozlamalar</span>
-          </button>
-        </nav>
-
-        <div class="sb-sep"></div>
-        <div class="sb-head">
-          <span>PLEYLISTLAR</span>
-          <button type="button" class="sb-add" id="sbNewPlaylist" title="Yangi pleylist">+</button>
-        </div>
-        <div class="sb-playlists" id="sbPlaylists"></div>
-
-        <div class="sb-user" id="sbUser">
-          <div class="sb-av" id="sbAv"></div>
-          <div class="sb-uinfo">
-            <div class="sb-uname" id="sbUname">Kawaii ID</div>
-            <div class="sb-usub" id="sbUsub">Kirish</div>
-          </div>
-        </div>
-      </aside>
-
-      <main id="viewport">
-        <!-- VIEW 1: EFIR (3-column Radio Player) -->
-        <section class="view is-on" id="view-efir">
-          <div class="efir-head">
-            <div class="st-tabs" id="stationTabs" role="tablist">
-              <button type="button" class="st-tab is-on" data-station="jpop">
-                <span class="st-name">J-POP FM</span>
-                <span class="st-cnt" data-cnt="jpop" hidden>0</span>
-              </button>
-              <button type="button" class="st-tab" data-station="ost">
-                <span class="st-name">OST FM</span>
-                <span class="st-cnt" data-cnt="ost" hidden>0</span>
-              </button>
-              <button type="button" class="st-tab" data-station="riot">
-                <span class="st-name">RIOT FM</span>
-                <span class="st-cnt" data-cnt="riot" hidden>0</span>
-              </button>
+    <!-- Main Viewport -->
+    <main id="viewport">
+      <!-- VIEW 1: EFIR (Asymmetric Borderless Floating HUD) -->
+      <section class="view is-on" id="view-efir">
+        <div class="hud-left">
+          <!-- Top-Left Floating Queue -->
+          <div class="hud-queue zen-hide">
+            <div class="hud-cap">
+              <span id="queueTitle">EFIRDA</span>
+              <span class="mono-sub" id="queueSub">Jonli jadval</span>
             </div>
+            <ol class="q-list" id="queueList"></ol>
           </div>
 
-          <div class="efir-grid">
-            <!-- Left: Queue -->
-            <aside class="panel efir-q">
-              <div class="panel-cap">
-                <span id="queueTitle">EFIRDA</span>
-                <span class="mono-sub" id="queueSub">Jonli jadval</span>
-              </div>
-              <ol class="q-list fade-edges" id="queueList"></ol>
-            </aside>
+          <!-- Bottom-Left Sculptural Vinyl Deck -->
+          <div class="hud-deck">
+            <div class="disc-wrap">
+              <div class="disc-glow"></div>
+              <canvas id="vinylCanvas" width="296" height="296"></canvas>
+              <button type="button" class="disc-hit" id="discToggle" aria-label="Ijro / Pauza"></button>
+            </div>
 
-            <!-- Center: Vinyl + Controls -->
-            <div class="efir-main">
-              <div class="disc-wrap">
-                <div class="disc-glow"></div>
-                <canvas id="vinylCanvas" width="360" height="360"></canvas>
-                <button type="button" class="disc-hit" id="discToggle" aria-label="Ijro / Pauza"></button>
-              </div>
-
+            <div class="deck-info">
               <div class="track-row">
                 <div class="track-meta">
                   <div class="track-cat">
@@ -160,107 +127,95 @@
                   <div class="listeners-row" id="listenersRow">
                     <div class="l-dots" aria-hidden="true"><i></i><i></i><i></i></div>
                     <span class="l-num" id="listenersNum">0</span>
-                    <span class="l-txt" id="listenersTxt">kishi hozir tinglayapti</span>
+                    <span class="l-txt" id="listenersTxt">tinglayapti</span>
                   </div>
                 </div>
-                <div class="track-actions">
-                  <button type="button" class="act-btn" id="btnAddPl" title="Pleylistga qo'shish">
-                    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                  </button>
-                  <button type="button" class="act-btn" id="btnLike" title="Sevimli (L)">
-                    <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                  </button>
-                  <button type="button" class="act-btn skip-btn" id="btnPrev" title="Oldingi" hidden>
-                    <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-                  </button>
-                  <button type="button" class="play-btn" id="btnPlay" title="Ijro / Pauza (Space)">
-                    <svg class="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                    <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                    <span class="play-spin"></span>
-                  </button>
-                  <button type="button" class="act-btn skip-btn" id="btnNext" title="Keyingi" hidden>
-                    <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-                  </button>
-                </div>
               </div>
 
-              <div class="progress-row">
-                <span class="mono-time" id="posTime">0:00</span>
-                <canvas id="pixelBar" class="pixel-bar" height="14"></canvas>
-                <span class="mono-time end" id="durTime">0:00</span>
-              </div>
+              <div class="deck-controls">
+                <button type="button" class="play-btn" id="btnPlay" title="Ijro / Pauza (Space)">
+                  <svg class="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                  <span class="play-spin"></span>
+                </button>
+                <button type="button" class="act-btn skip-btn" id="btnPrev" title="Oldingi" hidden>
+                  <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                </button>
+                <button type="button" class="act-btn skip-btn" id="btnNext" title="Keyingi" hidden>
+                  <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                </button>
+                <button type="button" class="act-btn" id="btnLike" title="Sevimli (L)">
+                  <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
+                <button type="button" class="act-btn" id="btnAddPl" title="Pleylistga qo'shish">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
 
-              <div class="bottom-ctrl">
                 <div class="vol-wrap">
                   <button type="button" class="vol-btn" id="btnMute" title="Ovozni o'chirish (M)">
-                    <svg class="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                    <svg class="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                     <svg class="i-mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
                   </button>
                   <input type="range" id="volRange" min="0" max="1" step="0.01" value="0.75" aria-label="Ovoz balandligi">
                 </div>
-                <canvas id="specCanvas" class="spec-canvas" width="240" height="22"></canvas>
+                <canvas id="specCanvas" class="spec-canvas" width="120" height="18"></canvas>
+              </div>
+
+              <div class="progress-row">
+                <span class="mono-time" id="posTime">0:00</span>
+                <canvas id="pixelBar" class="pixel-bar" height="12"></canvas>
+                <span class="mono-time end" id="durTime">0:00</span>
               </div>
             </div>
-
-            <!-- Right: Matn / Tavsif / Chat -->
-            <aside class="panel efir-right">
-              <div class="r-tabs" id="rightTabs">
-                <button type="button" class="r-tab is-on" data-pane="lyr">Matn</button>
-                <button type="button" class="r-tab" data-pane="info">Tavsif</button>
-                <button type="button" class="r-tab" data-pane="chat">Chat <span class="r-badge" id="sideOnline">0</span></button>
-              </div>
-
-              <div class="r-body">
-                <!-- Lyrics -->
-                <div class="r-pane is-on" id="pane-lyr">
-                  <div class="lang-bar" id="langBar" hidden></div>
-                  <div class="lyr-lines fade-edges" id="lyrLines">
-                    <div class="empty-msg">Matn yuklanmoqda…</div>
-                  </div>
-                </div>
-                <!-- Info -->
-                <div class="r-pane" id="pane-info">
-                  <div class="info-scroll" id="infoPane">
-                    <div class="empty-msg">Tavsif yuklanmoqda…</div>
-                  </div>
-                </div>
-                <!-- Side Chat -->
-                <div class="r-pane" id="pane-chat">
-                  <div class="chat-host" id="sideChatSlot"></div>
-                </div>
-              </div>
-            </aside>
           </div>
-        </section>
+        </div>
 
-        <!-- VIEW 2: KUTUBXONA -->
-        <section class="view" id="view-library">
-          <div class="page-scroll" id="libraryRoot"></div>
-        </section>
+        <!-- Right-Side Borderless Editorial Stage -->
+        <aside class="hud-right zen-hide">
+          <div class="r-tabs" id="rightTabs">
+            <button type="button" class="r-tab is-on" data-pane="lyr">Matn</button>
+            <button type="button" class="r-tab" data-pane="info">Tavsif</button>
+            <button type="button" class="r-tab" data-pane="chat">Chat <span class="r-badge" id="sideOnline">0</span></button>
+          </div>
 
-        <!-- VIEW 3: QIDIRUV -->
-        <section class="view" id="view-search">
-          <div class="page-scroll" id="searchRoot"></div>
-        </section>
+          <div class="r-body">
+            <div class="r-pane is-on" id="pane-lyr">
+              <div class="lang-bar" id="langBar" hidden></div>
+              <div class="lyr-lines" id="lyrLines">
+                <div class="empty-msg">Matn yuklanmoqda…</div>
+              </div>
+            </div>
+            <div class="r-pane" id="pane-info">
+              <div class="info-scroll" id="infoPane">
+                <div class="empty-msg">Tavsif yuklanmoqda…</div>
+              </div>
+            </div>
+            <div class="r-pane" id="pane-chat">
+              <div class="chat-host" id="sideChatSlot"></div>
+            </div>
+          </div>
+        </aside>
+      </section>
 
-        <!-- VIEW 4: CHAT -->
-        <section class="view" id="view-chat">
-          <div class="chat-full-wrap" id="fullChatSlot"></div>
-        </section>
+      <!-- OVERLAY VIEWS (translucent stage over living scene) -->
+      <section class="view overlay-view" id="view-library">
+        <div class="page-scroll" id="libraryRoot"></div>
+      </section>
 
-        <!-- VIEW 5: PROFIL -->
-        <section class="view" id="view-profile">
-          <div class="page-scroll" id="profileRoot"></div>
-        </section>
+      <section class="view overlay-view" id="view-search">
+        <div class="page-scroll" id="searchRoot"></div>
+      </section>
 
-        <!-- VIEW 6: SOZLAMALAR -->
-        <section class="view" id="view-settings">
-          <div class="page-scroll" id="settingsRoot"></div>
-        </section>
-      </main>
-    </div>
+      <section class="view overlay-view" id="view-profile">
+        <div class="page-scroll" id="profileRoot"></div>
+      </section>
 
-    <!-- Persistent bottom mini-player (shown when not on Efir) -->
+      <section class="view overlay-view" id="view-settings">
+        <div class="page-scroll" id="settingsRoot"></div>
+      </section>
+    </main>
+
+    <!-- Persistent bottom mini-player (shown on overlay views) -->
     <footer id="miniPlayer" hidden>
       <div class="mini-left" id="miniOpenEfir">
         <img class="mini-cov" id="miniCov" alt="">
@@ -297,7 +252,7 @@
     </footer>
   </div>
 
-  <!-- Shared Chat Widget (re-parented between side panel and full Chat view) -->
+  <!-- Translucent Floating Chat Widget -->
   <div id="chatWidget" class="chat-widget" hidden>
     <div class="ch-head">
       <div class="ch-status">
@@ -310,7 +265,7 @@
       <span class="ch-pin-tag">QADALGAN</span>
       <span class="ch-pin-txt" id="chPinTxt"></span>
     </div>
-    <div class="ch-msgs fade-edges" id="chMsgs"></div>
+    <div class="ch-msgs" id="chMsgs"></div>
     <div class="ch-typing" id="chTyping" hidden></div>
     <div class="ch-reply" id="chReply" hidden>
       <span id="chReplyTxt"></span>
@@ -336,6 +291,7 @@
 
   <audio id="audio" crossorigin="anonymous" preload="auto"></audio>
   <script src="clouds.js"></script>
+  <script src="scene.js"></script>
   <script src="vinyl.js"></script>
   <script src="app.js"></script>
 </body>
