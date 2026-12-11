@@ -97,40 +97,41 @@ class VinylDisc {
       ctx.restore();
     }
 
-    // 2. Glossy Black Vinyl Rim (5% outer rim)
+    // 2. Glossy Black Vinyl Rim (6% outer rim) with 3D drop shadow
     const discR = ringR - 7;
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 8;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 10;
     ctx.beginPath();
     ctx.arc(cx, cy, discR, 0, Math.PI * 2);
-    ctx.fillStyle = '#0c0c10';
+    ctx.fillStyle = '#09090d';
     ctx.fill();
     ctx.restore();
 
-    // Beveled metallic rim highlight
+    // 3D Chamfered metallic outer bevel
     const rimGrad = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR, cy + discR);
-    rimGrad.addColorStop(0, 'rgba(255,255,255,0.24)');
-    rimGrad.addColorStop(0.5, 'rgba(255,255,255,0.05)');
-    rimGrad.addColorStop(1, 'rgba(255,159,64,0.24)');
+    rimGrad.addColorStop(0, 'rgba(255,255,255,0.34)');
+    rimGrad.addColorStop(0.35, 'rgba(255,255,255,0.06)');
+    rimGrad.addColorStop(0.7, 'rgba(255,159,64,0.12)');
+    rimGrad.addColorStop(1, 'rgba(255,159,64,0.34)');
     ctx.beginPath();
-    ctx.arc(cx, cy, discR - 0.7, 0, Math.PI * 2);
+    ctx.arc(cx, cy, discR - 0.9, 0, Math.PI * 2);
     ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // 95% Cover Label
+    // 94% Picture-Disc Cover Label
     const labelR = discR * 0.94;
-    let g = labelR + 1.5;
+    let g = labelR + 1.2;
     let k = 0;
     while (g < discR - 1.5) {
       ctx.beginPath();
       ctx.arc(cx, cy, g, 0, Math.PI * 2);
-      ctx.strokeStyle = k % 2 === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.04)';
-      ctx.lineWidth = 0.65;
+      ctx.strokeStyle = k % 2 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = 0.7;
       ctx.stroke();
-      g += 1.6;
+      g += 1.5;
       k++;
     }
 
@@ -155,15 +156,29 @@ class VinylDisc {
     if (this.prevImg && this.fade < 1) drawCover(this.prevImg, 1 - this.fade);
     if (this.coverImg) drawCover(this.coverImg, this.fade);
 
-    // Subtle edge shadow on cover
-    const innerRing = ctx.createRadialGradient(cx, cy, labelR * 0.78, cx, cy, labelR);
+    // Delicate pressed picture-disc micro-grooves over cover
+    for (let gr = labelR * 0.24; gr < labelR - 2; gr += 3.2) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, gr, 0, Math.PI * 2);
+      ctx.strokeStyle = ((gr | 0) % 2 === 0) ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.075)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+
+    // Inner recessed edge ring + subtle vignette
+    const innerRing = ctx.createRadialGradient(cx, cy, labelR * 0.74, cx, cy, labelR);
     innerRing.addColorStop(0, 'transparent');
-    innerRing.addColorStop(1, 'rgba(0,0,0,0.34)');
+    innerRing.addColorStop(1, 'rgba(0,0,0,0.42)');
     ctx.fillStyle = innerRing;
     ctx.fillRect(cx - labelR, cy - labelR, labelR * 2, labelR * 2);
+    ctx.beginPath();
+    ctx.arc(cx, cy, labelR - 0.8, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
     ctx.restore();
 
-    // 4. Anisotropic Gloss Reflections (white + warm orange)
+    // 4. Studio Anisotropic Gloss Reflections & Glass Sheen
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, discR, 0, Math.PI * 2);
@@ -173,22 +188,38 @@ class VinylDisc {
       ctx.moveTo(cx, cy);
       ctx.arc(cx, cy, discR, a0, a1);
       ctx.closePath();
-      const grad = ctx.createRadialGradient(cx, cy, labelR * 0.15, cx, cy, discR);
+      const grad = ctx.createRadialGradient(cx, cy, labelR * 0.12, cx, cy, discR);
       grad.addColorStop(0, 'transparent');
-      grad.addColorStop(0.58, col);
+      grad.addColorStop(0.55, col);
       grad.addColorStop(1, 'transparent');
       ctx.fillStyle = grad;
       ctx.fill();
     };
-    drawSlice(-0.95, -0.35, 'rgba(255,255,255,0.14)');
-    drawSlice(2.15, 2.75, 'rgba(255,159,64,0.18)');
+    drawSlice(-1.05, -0.35, 'rgba(255,255,255,0.18)');
+    drawSlice(2.05, 2.75, 'rgba(255,159,64,0.20)');
+
+    // Soft top-left studio glass sheen
+    const sheen = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR * 0.4, cy + discR * 0.4);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.10)');
+    sheen.addColorStop(0.45, 'rgba(255,255,255,0.02)');
+    sheen.addColorStop(1, 'transparent');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(cx - discR, cy - discR, discR * 2, discR * 2);
     ctx.restore();
 
-    // 5. Minimal Center Spindle Hole (like kawaii-anime-app)
+    // 5. Brushed Metallic Center Collar & Spindle Hole
     ctx.beginPath();
-    ctx.arc(cx, cy, labelR * 0.055, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.arc(cx, cy, labelR * 0.072, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fill();
+    const spCol = ctx.createLinearGradient(cx - 8, cy - 8, cx + 8, cy + 8);
+    spCol.addColorStop(0, 'rgba(255,255,255,0.45)');
+    spCol.addColorStop(1, 'rgba(255,255,255,0.08)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, labelR * 0.056, 0, Math.PI * 2);
+    ctx.strokeStyle = spCol;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
     ctx.beginPath();
     ctx.arc(cx, cy, labelR * 0.032, 0, Math.PI * 2);
     ctx.fillStyle = '#090a0e';

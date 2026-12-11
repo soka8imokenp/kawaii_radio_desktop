@@ -173,7 +173,6 @@ function toast(msg) {
 const audio = $('#audio');
 audio.volume = S.volume;
 $('#volRange').value = S.volume;
-$('#miniVol').value = S.volume;
 
 const vinyl = new window.VinylDisc($('#vinylCanvas'));
 const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
@@ -204,17 +203,13 @@ function setVolume(v) {
   audio.volume = S.muted ? 0 : S.volume;
   const pct = (S.volume * 100).toFixed(1) + '%';
   $('#volRange').value = S.volume;
-  $('#miniVol').value = S.volume;
   $('#volRange').style.setProperty('--vol-pct', pct);
-  $('#miniVol').style.setProperty('--vol-pct', pct);
   document.body.classList.toggle('is-muted', S.muted);
   store.set('volume', S.volume);
 }
 $('#volRange').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
-$('#miniVol').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
 
 $('#volRange').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
-$('#miniVol').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
 $('#volWrap')?.addEventListener('wheel', (e) => {
   e.preventDefault();
   setVolume(S.volume + (e.deltaY < 0 ? 0.05 : -0.05));
@@ -354,7 +349,10 @@ async function tuneStation(st, force = false) {
 }
 
 $$('#stationTabs .st-tab').forEach((b) => {
-  b.addEventListener('click', () => tuneStation(b.dataset.station));
+  b.addEventListener('click', () => {
+    if (S.view !== 'efir') switchView('efir');
+    tuneStation(b.dataset.station);
+  });
 });
 
 function seekLive() {
@@ -447,11 +445,8 @@ function togglePlay() {
 
 $('#btnPlay').addEventListener('click', togglePlay);
 $('#discToggle').addEventListener('click', () => toggleFocus());
-$('#miniPlay').addEventListener('click', togglePlay);
 $('#btnNext').addEventListener('click', playNextTrack);
-$('#miniNext').addEventListener('click', playNextTrack);
 $('#btnPrev').addEventListener('click', playPrevTrack);
-$('#miniPrev').addEventListener('click', playPrevTrack);
 
 // Live broadcast watchdog & listening stats counter
 let lastStatTs = Date.now();
@@ -642,19 +637,15 @@ function renderQueue() {
 function updateLikeUI() {
   const liked = !!(cur?.track && S.liked.has(cur.track.id));
   $('#btnLike').classList.toggle('is-liked', liked);
-  $('#miniLike').classList.toggle('is-liked', liked);
 }
 
 function onTrack(t) {
   if (!t) return;
   const cov = absUrl(t.coverArt);
   vinyl.setCover(cov);
-  $('#trackCat').textContent = (S.mode === 'pick' ? "O'Z TANLOVIM · " : '') + (t.category || 'J-POP');
+  $('#trackCat').textContent = (S.mode === 'pick' ? "TANLOV · " : '') + (t.category || 'J-POP');
   $('#trackTitle').textContent = t.title;
   $('#trackArtistBtn').textContent = t.artist;
-  $('#miniCov').src = cov;
-  $('#miniTitle').textContent = t.title;
-  $('#miniArtist').textContent = t.artist;
 
   const stats = store.get('listeningStats', {});
   const st = stats[t.id] || { plays: 0, seconds: 0, last: 0, radio: 0 };
@@ -724,7 +715,6 @@ function toggleLike(tid = cur?.track?.id) {
 }
 
 $('#btnLike').addEventListener('click', () => toggleLike());
-$('#miniLike').addEventListener('click', () => toggleLike());
 $('#btnAddPl').addEventListener('click', () => { if (cur?.track) openAddToPlaylistModal(cur.track.id); });
 
 function renderSidebarPlaylists() {}
@@ -832,8 +822,6 @@ function switchView(view) {
     chatWidget.hidden = true;
   }
 
-  $('#miniPlayer').hidden = (view === 'efir');
-
   if (view === 'library') renderLibrary();
   if (view === 'search') renderSearch();
   if (view === 'profile') renderProfile();
@@ -849,8 +837,6 @@ $$('.tb-nav-btn[data-view]').forEach((b) => {
     switchView(target);
   });
 });
-
-$('#miniOpenEfir').addEventListener('click', () => switchView('efir'));
 
 $$('#rightTabs .r-tab').forEach((b) => {
   b.addEventListener('click', () => {
@@ -977,7 +963,7 @@ async function renderLibrary() {
     root.innerHTML = `
       <div class="pg-head">
         <div style="display:flex;align-items:center;gap:16px">
-          <div class="ar-pic" style="width:84px;height:84px;background-image:url('${absUrl(ar.photo || ar.image)}')"></div>
+          <div class="ar-pic" style="width:84px;height:84px;background-image:url('${absUrl(ar.picture || ar.photo || ar.image)}')"></div>
           <div>
             <button type="button" class="btn-ghost" id="libBack" style="margin-bottom:8px">‹ Orqaga</button>
             <h2 class="pg-title">${esc(ar.name)}</h2>
@@ -1001,7 +987,6 @@ async function renderLibrary() {
   root.innerHTML = `
     <div class="pg-head">
       <div>
-        <button type="button" class="btn-ghost" id="libHomeBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
         <h2 class="pg-title">Kutubxona</h2>
         <div class="pg-sub">${S.playlists.length} ta pleylist · ${S.liked.size} ta sevimli · ${kid.acc ? 'Kawaii ID bilan sinxron' : 'Faqat shu kompyuterda'}</div>
       </div>
@@ -1022,7 +1007,7 @@ async function renderLibrary() {
     ${artistsList.length ? `<div class="sec-h">Ijrochilar</div>
       <div class="ar-row">${artistsList.slice(0, 24).map((a) => `
         <div class="ar-bubble" data-ar="${esc(a.id)}">
-          <div class="ar-pic" style="background-image:url('${absUrl(a.photo || a.image)}')"></div>
+          <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.photo || a.image)}')"></div>
           <div class="ar-name">${esc(a.name)}</div>
         </div>`).join('')}
       </div>` : ''}
@@ -1045,7 +1030,6 @@ async function renderLibrary() {
     </div>
   `;
 
-  $('#libHomeBack').addEventListener('click', () => switchView('efir'));
   $('#libNewPl').addEventListener('click', openCreatePlaylistModal);
   $('#plCreateCard').addEventListener('click', openCreatePlaylistModal);
   $('#tileLiked').addEventListener('click', () => { S.libPage = 'liked'; renderLibrary(); });
@@ -1061,7 +1045,6 @@ function renderSearch() {
     root.innerHTML = `
       <div class="pg-head">
         <div>
-          <button type="button" class="btn-ghost" id="srchBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
           <h2 class="pg-title">Qidiruv</h2>
         </div>
       </div>
@@ -1077,7 +1060,6 @@ function renderSearch() {
       </div>
       <div id="srchRes"></div>
     `;
-    $('#srchBack', root).addEventListener('click', () => switchView('efir'));
     $('#srchInp', root).addEventListener('input', (e) => {
       S.searchQ = e.target.value;
       updateSearchResults();
@@ -1107,7 +1089,7 @@ function updateSearchResults() {
   if (arFound.length) {
     html += `<div class="sec-h">Ijrochilar</div><div class="ar-row">${arFound.map((a) => `
       <div class="ar-bubble" data-ar="${esc(a.id)}">
-        <div class="ar-pic" style="background-image:url('${absUrl(a.photo || a.image)}')"></div>
+        <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.photo || a.image)}')"></div>
         <div class="ar-name">${esc(a.name)}</div>
       </div>`).join('')}</div>`;
   }
@@ -1493,7 +1475,6 @@ async function renderProfile() {
   root.innerHTML = `
     <div class="pg-head">
       <div>
-        <button type="button" class="btn-ghost" id="profBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
         <h2 class="pg-title">Profil</h2>
       </div>
     </div>
@@ -1518,7 +1499,6 @@ async function renderProfile() {
     </div>
   `;
 
-  $('#profBack', root)?.addEventListener('click', () => switchView('efir'));
   $('#btnLogin', root)?.addEventListener('click', kidLogin);
   $('#btnLogout', root)?.addEventListener('click', async () => {
     try { const id = chatId(); await invoke('kid_api', { path: '/auth/logout', token: kid.token || '', uid: id.uid, key: id.key, body: null }); } catch {}
@@ -1550,7 +1530,6 @@ function renderSettings() {
   root.innerHTML = `
     <div class="pg-head">
       <div>
-        <button type="button" class="btn-ghost" id="setBack" style="margin-bottom:8px">‹ Efirga qaytish</button>
         <h2 class="pg-title">Sozlamalar</h2>
         <div class="pg-sub">Kawaii Radio Desktop v${VERSION} (redesign-v2)</div>
       </div>
@@ -1603,7 +1582,6 @@ function renderSettings() {
     </div>
   `;
 
-  $('#setBack', root).addEventListener('click', () => switchView('efir'));
   $$('[data-sc]', root).forEach((b) => b.addEventListener('click', () => {
     S.sceneMode = b.dataset.sc;
     store.set('sceneMode', S.sceneMode);
@@ -1689,9 +1667,6 @@ function frame(now) {
 
   $('#posTime').textContent = fmtTime(pos);
   $('#durTime').textContent = fmtTime(dur);
-  $('#miniPos').textContent = fmtTime(pos);
-  $('#miniDur').textContent = fmtTime(dur);
-  $('#miniBarFill').style.width = (pct * 100).toFixed(2) + '%';
 
   vinyl.setState({ playing: S.playing, progress: pct, dark: isDark });
   vinyl.render(now);

@@ -131,23 +131,25 @@
               </div>
 
               <div class="deck-controls">
-                <button type="button" class="play-btn" id="btnPlay" title="Ijro / Pauza (Space)">
-                  <svg class="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                  <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                  <span class="play-spin"></span>
-                </button>
-                <button type="button" class="act-btn skip-btn" id="btnPrev" title="Oldingi" hidden>
-                  <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-                </button>
-                <button type="button" class="act-btn skip-btn" id="btnNext" title="Keyingi" hidden>
-                  <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-                </button>
-                <button type="button" class="act-btn" id="btnLike" title="Sevimli (L)">
-                  <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                </button>
-                <button type="button" class="act-btn" id="btnAddPl" title="Pleylistga qo'shish">
-                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                </button>
+                <div class="ctrl-main">
+                  <button type="button" class="act-btn" id="btnLike" title="Sevimli (L)">
+                    <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                  </button>
+                  <button type="button" class="act-btn skip-btn" id="btnPrev" title="Oldingi" hidden>
+                    <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                  </button>
+                  <button type="button" class="play-btn" id="btnPlay" title="Ijro / Pauza (Space)">
+                    <svg class="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                    <span class="play-spin"></span>
+                  </button>
+                  <button type="button" class="act-btn skip-btn" id="btnNext" title="Keyingi" hidden>
+                    <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                  </button>
+                  <button type="button" class="act-btn" id="btnAddPl" title="Pleylistga qo'shish">
+                    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  </button>
+                </div>
 
                 <div class="vol-wrap" id="volWrap">
                   <button type="button" class="vol-btn" id="btnMute" title="Ovozni o'chirish (M)">
@@ -211,42 +213,6 @@
         <div class="page-scroll" id="settingsRoot"></div>
       </section>
     </main>
-
-    <!-- Persistent bottom mini-player (shown on overlay views) -->
-    <footer id="miniPlayer" hidden>
-      <div class="mini-left" id="miniOpenEfir">
-        <img class="mini-cov" id="miniCov" alt="">
-        <div class="mini-meta">
-          <div class="mini-title" id="miniTitle">—</div>
-          <div class="mini-artist" id="miniArtist">—</div>
-        </div>
-      </div>
-      <div class="mini-center">
-        <div class="mini-btns">
-          <button type="button" class="act-btn" id="miniPrev" title="Oldingi">
-            <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-          </button>
-          <button type="button" class="play-btn sm" id="miniPlay" title="Ijro / Pauza">
-            <svg class="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-            <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-          </button>
-          <button type="button" class="act-btn" id="miniNext" title="Keyingi">
-            <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-          </button>
-        </div>
-        <div class="mini-bar-row">
-          <span class="mono-time sm" id="miniPos">0:00</span>
-          <div class="mini-bar" id="miniBar"><i id="miniBarFill"></i></div>
-          <span class="mono-time sm end" id="miniDur">0:00</span>
-        </div>
-      </div>
-      <div class="mini-right">
-        <button type="button" class="act-btn" id="miniLike" title="Sevimli">
-          <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-        </button>
-        <input type="range" id="miniVol" min="0" max="1" step="0.01" value="0.75" aria-label="Ovoz">
-      </div>
-    </footer>
   </div>
 
   <!-- Translucent Floating Chat Widget -->

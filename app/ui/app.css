@@ -103,11 +103,10 @@ svg {
 .scrim-base {
   inset: 0;
   background: rgba(5, 6, 10, 0.42);
-  transition: background-color .32s var(--ease), backdrop-filter .32s var(--ease);
+  transition: background-color .32s var(--ease);
 }
 body.is-overlay .scrim-base {
-  background: rgba(6, 7, 11, 0.86);
-  backdrop-filter: blur(18px);
+  background: rgba(5, 6, 10, 0.72);
 }
 .scrim-top {
   top: 0; left: 0; right: 0; height: 96px;
@@ -392,7 +391,7 @@ body.is-overlay .scrim-base {
   flex-direction: column;
   justify-content: space-between;
   min-width: 0;
-  max-width: min(760px, calc(100vw - 440px));
+  max-width: min(860px, calc(100vw - 410px));
   flex: 1;
   transition: max-width .38s var(--ease);
 }
@@ -418,23 +417,30 @@ body.is-focus .hud-deck {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 22px;
-  width: min(680px, 84vw);
+  gap: 20px;
+  width: min(740px, 86vw);
   padding-top: 0;
 }
 body.is-focus .disc-wrap {
-  width: clamp(320px, 54vh, 520px);
-  height: clamp(320px, 54vh, 520px);
+  width: clamp(320px, 52vh, 500px);
+  height: clamp(320px, 52vh, 500px);
 }
 body.is-focus .deck-info {
   align-items: center;
   width: 100%;
+  padding-bottom: 0;
+  gap: 11px;
 }
+body.is-focus .track-row { order: 1; width: 100%; }
+body.is-focus .deck-controls { display: contents; }
+body.is-focus .ctrl-main { order: 2; justify-content: center; gap: 14px; }
+body.is-focus #btnPlay { order: 0; }
+body.is-focus .progress-row { order: 3; }
+body.is-focus .vol-wrap { order: 4; margin-left: 0; margin-top: 2px; justify-content: center; }
 body.is-focus .track-cat { justify-content: center; }
 body.is-focus .track-title { font-size: 28px; text-align: center; }
 body.is-focus .track-artist { text-align: center; }
 body.is-focus .listeners-row { justify-content: center; }
-body.is-focus .deck-controls { justify-content: center; }
 
 /* Top-Left Floating Queue */
 .hud-queue {
@@ -527,8 +533,8 @@ body.is-focus .deck-controls { justify-content: center; }
 /* Bottom-Left Sculptural Vinyl Deck */
 .hud-deck {
   display: flex;
-  align-items: center;
-  gap: 22px;
+  align-items: flex-end;
+  gap: 24px;
   padding-top: 8px;
 }
 .disc-wrap {
@@ -555,7 +561,8 @@ body.is-focus .deck-controls { justify-content: center; }
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+  padding-bottom: 14px;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.88);
 }
 .track-cat {
@@ -613,8 +620,14 @@ body.is-focus .deck-controls { justify-content: center; }
 .deck-controls {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+.ctrl-main {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
+#btnPlay { order: -1; }
 .act-btn {
   width: 32px; height: 32px; border-radius: 50%;
   display: grid; place-items: center;
@@ -1017,25 +1030,6 @@ input[type="range"]:active::-webkit-slider-thumb {
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease); }
 .switch.is-on { background: var(--p); }
 .switch.is-on::after { transform: translateX(18px); }
-
-/* Persistent Mini-Player */
-#miniPlayer {
-  height: 64px; flex: none;
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-  padding: 0 20px; border-top: 1px solid var(--fg-10); background: #090a0e;
-}
-#miniPlayer[hidden] { display: none; }
-.mini-left { display: flex; align-items: center; gap: 12px; min-width: 0; cursor: pointer; }
-.mini-cov { width: 42px; height: 42px; border-radius: var(--r-sm); object-fit: cover; background: var(--fg-10); flex: none; }
-.mini-meta { min-width: 0; }
-.mini-title { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mini-artist { font-size: 11.5px; color: var(--fg-50); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mini-center { display: flex; flex-direction: column; align-items: center; gap: 4px; width: min(360px, 38vw); }
-.mini-btns { display: flex; align-items: center; gap: 10px; }
-.mini-bar-row { display: flex; align-items: center; gap: 8px; width: 100%; }
-.mini-bar { flex: 1; height: 4px; border-radius: 99px; background: var(--fg-10); overflow: hidden; cursor: pointer; }
-.mini-bar i { display: block; height: 100%; width: 0%; background: var(--p); }
-.mini-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 
 /* Modal & Toast */
 .modal-bg { position: fixed; inset: 0; z-index: 500; background: rgba(0, 0, 0, 0.65); display: grid; place-items: center; }
