@@ -150,6 +150,7 @@ function applyTheme() {
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--p', ac.hex);
   rootStyle.setProperty('--p-hi', ac.hi);
+  rootStyle.setProperty('--p-rgb', ac.rgb.join(', '));
   rootStyle.setProperty('--p-10', `rgba(${ac.rgb.join(',')}, 0.14)`);
   rootStyle.setProperty('--p-25', `rgba(${ac.rgb.join(',')}, 0.28)`);
 
@@ -880,6 +881,11 @@ $('#btnHomeBrand')?.addEventListener('click', () => switchView('efir'));
 $$('.tb-nav-btn[data-view]').forEach((b) => {
   b.addEventListener('click', () => {
     const target = b.dataset.view;
+    if (target === 'library' && S.view === 'library' && S.libPage) {
+      S.libPage = null;
+      renderLibrary();
+      return;
+    }
     if (S.view === target) { switchView('efir'); return; }
     if (target === 'library') S.libPage = null;
     switchView(target);
@@ -1008,24 +1014,44 @@ async function renderLibrary() {
     const ar = artistsById.get(p.slice(3));
     if (!ar) { S.libPage = null; renderLibrary(); return; }
     const list = [...tracks.values()].filter((t) => t.artist.toLowerCase().includes(ar.name.toLowerCase()));
+    const totalSec = list.reduce((s, t) => s + (t.duration || 0), 0);
+    const pic = absUrl(ar.picture || ar.photo || ar.image);
+    const bioClean = ar.bio ? String(ar.bio).replace(/\.,\s*/g, '. ') : '';
+
     root.innerHTML = `
-      <div class="pg-head">
-        <div style="display:flex;align-items:center;gap:16px">
-          <div class="ar-pic" style="width:84px;height:84px;background-image:url('${absUrl(ar.picture || ar.photo || ar.image)}')"></div>
-          <div>
-            <button type="button" class="btn-ghost" id="libBack" style="margin-bottom:8px">‹ Orqaga</button>
-            <h2 class="pg-title">${esc(ar.name)}</h2>
-            <div class="pg-sub">${list.length} ta qoʻshiq</div>
+      <div class="card-box ar-hero-card">
+        ${pic ? `<div class="ar-backdrop" style="background-image:url('${pic}')"></div>` : ''}
+        <div class="ar-hero-inner">
+          <div class="ar-hero-pic" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((ar.name[0] || 'K').toUpperCase())}</div>
+          <div style="flex:1;min-width:180px">
+            <span class="prof-badge is-adm">IJROCHI</span>
+            <h2 class="ar-hero-name">${esc(ar.name)}</h2>
+            <div class="ar-hero-meta">${list.length} ta qoʻshiq · ${fmtDurLong(totalSec)}</div>
           </div>
+          ${list.length ? `
+            <div class="ar-hero-actions">
+              <button type="button" class="btn-primary" id="libPlayAll">▶ Ijro etish</button>
+              <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
+            </div>
+          ` : ''}
         </div>
-        ${list.length ? `<button type="button" class="btn-primary" id="libPlayAll">Ijro etish</button>` : ''}
       </div>
-      ${ar.bio ? `<div class="card-box"><p class="info-desc" style="margin:0">${esc(ar.bio)}</p></div>` : ''}
-      <div class="sec-h">Qoʻshiqlar</div>
-      <div class="song-list">${list.map(songRowHtml).join('')}</div>
+      ${bioClean ? `
+        <div class="card-box ar-bio-card">
+          <div class="sec-h" style="margin:0 0 8px">Ijrochi haqida</div>
+          <p class="info-desc" style="margin:0">${esc(bioClean)}</p>
+        </div>
+      ` : ''}
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Qoʻshiqlar (${list.length})</div>
+        <div class="song-list">${list.map(songRowHtml).join('')}</div>
+      </div>
     `;
-    $('#libBack').addEventListener('click', () => { S.libPage = null; renderLibrary(); });
     $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list));
+    $('#libShuffle')?.addEventListener('click', () => {
+      const shuf = [...list].sort(() => Math.random() - 0.5);
+      playPick(shuf[0], shuf);
+    });
     bindSongRows(root, list);
     return;
   }
