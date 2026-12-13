@@ -75,7 +75,7 @@ const S = {
   searchQ: '',
   searchStation: 'all',
   searchSort: 'default',
-  searchLimit: 80,
+  searchLimit: 50,
 };
 
 const STATIONS = [
@@ -387,6 +387,24 @@ audio.addEventListener('ended', () => {
 const tracks = new Map();
 let artistsList = [];
 const artistsById = new Map();
+let artistTrackCounts = new Map();
+let topArtistsCache = [];
+
+function rebuildArtistCounts() {
+  if (!artistsList.length) return;
+  const counts = new Map();
+  const trackArtists = [...tracks.values()].map((t) => (t.artist || '').toLowerCase());
+  for (const a of artistsList) {
+    const names = [a.name, ...(a.aliases || [])].filter(Boolean).map((n) => n.toLowerCase());
+    let cnt = 0;
+    for (const ta of trackArtists) {
+      if (names.some((n) => ta === n || ta.includes(n))) cnt++;
+    }
+    counts.set(a.id, cnt);
+  }
+  artistTrackCounts = counts;
+  topArtistsCache = [...artistsList].sort((a, b) => (counts.get(b.id) - counts.get(a.id)) || a.name.localeCompare(b.name));
+}
 let schedule = { slots: [], skew: 0, station: null };
 let cur = null; // { track, slot }
 let pickQueue = [];
@@ -423,6 +441,7 @@ async function loadTracks() {
       store.set('playlistCache', { tracks: j.tracks || [] });
     }
   } catch {}
+  rebuildArtistCounts();
 }
 
 async function loadArtists() {
@@ -435,6 +454,7 @@ async function loadArtists() {
       for (const a of artistsList) artistsById.set(a.id, a);
     }
   } catch {}
+  rebuildArtistCounts();
 }
 
 async function loadSchedule(st) {
@@ -754,10 +774,9 @@ function renderLyrics(t) {
   const langBtn = $('#langBtn');
   if (langs.length > 1) {
     if (!langs.some(([k]) => k === S.lang)) S.lang = langs[0][0];
-    const GLYPHS = { romaji: 'Aa', kanji: '漢', uzbek: 'UZ' };
     const curInfo = langs.find(([k]) => k === S.lang) || langs[0];
     langBtn.hidden = false;
-    langBtn.textContent = GLYPHS[S.lang] || 'Aa';
+    langBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span class="lang-lbl">${esc(curInfo[1])}</span>`;
     langBtn.classList.toggle('is-alt', S.lang !== 'romaji');
     langBtn.title = `Matn: ${curInfo[1]} (almashtirish)`;
     langBtn.onclick = () => {
@@ -1383,9 +1402,8 @@ async function renderLibrary() {
   }
 
   if (p === 'artists') {
-    const arCounts = new Map();
-    for (const a of artistsList) arCounts.set(a.id, artistTracks(a).length);
-    const sorted = [...artistsList].sort((a, b) => (arCounts.get(b.id) - arCounts.get(a.id)) || a.name.localeCompare(b.name));
+    if (!topArtistsCache.length && artistsList.length) rebuildArtistCounts();
+    const sorted = topArtistsCache.length ? topArtistsCache : artistsList;
 
     const drawGrid = (q) => {
       const ql = q.trim().toLowerCase();
@@ -1396,7 +1414,7 @@ async function renderLibrary() {
       if (!grid) return;
       grid.innerHTML = filtered.length ? filtered.map((a) => {
         const pic = absUrl(a.picture || a.thumb || a.photo || a.image);
-        const cnt = arCounts.get(a.id) || 0;
+        const cnt = artistTrackCounts.get(a.id) || 0;
         return `<div class="ar-card" data-ar="${esc(a.id)}">
           <div class="ar-pic lg" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((a.name[0] || 'K').toUpperCase())}</div>
           <div class="ar-name">${esc(a.name)}</div>
@@ -1861,13 +1879,13 @@ function renderSearch() {
     const clr = $('#srchClear', root);
     inp.addEventListener('input', (e) => {
       S.searchQ = e.target.value;
-      S.searchLimit = 80;
+      S.searchLimit = 50;
       clr.hidden = !S.searchQ;
       updateSearchResults();
     });
     clr.addEventListener('click', () => {
       S.searchQ = '';
-      S.searchLimit = 80;
+      S.searchLimit = 50;
       inp.value = '';
       clr.hidden = true;
       inp.focus();
@@ -1875,7 +1893,7 @@ function renderSearch() {
     });
     $$('[data-st]', root).forEach((b) => b.addEventListener('click', () => {
       S.searchStation = b.dataset.st;
-      S.searchLimit = 80;
+      S.searchLimit = 50;
       $$('[data-st]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.searchStation));
       updateSearchResults();
     }));
@@ -1915,9 +1933,8 @@ function updateSearchResults() {
     ).slice(0, 14);
     arHeading = `IJROCHILAR · ${arStrip.length}`;
   } else if (artistsList.length) {
-    arStrip = [...artistsList]
-      .sort((a, b) => artistTracks(b).length - artistTracks(a).length)
-      .slice(0, 14);
+    if (!topArtistsCache.length) rebuildArtistCounts();
+    arStrip = topArtistsCache.slice(0, 14);
     arHeading = 'MASHHUR IJROCHILAR';
   }
 
