@@ -43,23 +43,23 @@ function normalizeSceneId(id) {
 }
 
 const S = {
-  theme: store.get('theme', 'dark'),
   accent: store.get('accent', 'radio'),
   sceneTheme: normalizeSceneId(store.get('sceneTheme', 'kamakura')),
   sceneFilter: 'all',
+  settingsTab: 'look',
+  scrimDim: store.get('scrimDim', 42),
   customSceneImg: store.get('customSceneImg', ''),
   customVideoUrl: '',
   sceneMode: store.get('sceneMode', 'live'),
   weatherOverride: store.get('weatherOverride', 'auto'),
   renderStyle: store.get('renderStyle', 'ascii'),
-  dotMatrix: store.get('dotMatrix', true),
   zen: false,
   focus: false,
   station: store.get('station', 'jpop'),
   volume: store.get('volume', 0.75),
   muted: false,
-  clouds: store.get('clouds', true),
-  viz: store.get('viz', true),
+  shuffle: store.get('shuffle', false),
+  repeat: store.get('repeat', 'all'), // 'off' | 'all' | 'one'
   lang: store.get('lang', 'romaji'),
   view: 'efir',
   rightPane: 'lyr',
@@ -70,9 +70,12 @@ const S = {
   playlists: store.get('playlists', []),
   deletedPlaylists: store.get('deletedPlaylists', {}),
   sleepUntil: 0,
-  libPage: null, // null | 'liked' | 'all' | 'pl:<id>' | 'ar:<id>'
+  libPage: null, // null | 'liked' | 'all' | 'artists' | 'pl:<id>' | 'ar:<id>' | 'al:<arId>:<relId>'
+  allArtistsQ: '',
   searchQ: '',
   searchStation: 'all',
+  searchSort: 'default',
+  searchLimit: 80,
 };
 
 const STATIONS = [
@@ -189,9 +192,8 @@ function activeWeatherKind() {
 }
 
 function applyTheme() {
-  const isDark = S.theme !== 'light';
-  document.documentElement.classList.toggle('light', !isDark);
-  document.documentElement.classList.toggle('dark', isDark);
+  document.documentElement.classList.remove('light');
+  document.documentElement.classList.add('dark');
 
   const ac = currentAccent();
   const rootStyle = document.documentElement.style;
@@ -201,17 +203,20 @@ function applyTheme() {
   rootStyle.setProperty('--p-10', `rgba(${ac.rgb.join(',')}, 0.14)`);
   rootStyle.setProperty('--p-25', `rgba(${ac.rgb.join(',')}, 0.28)`);
 
-  const useClouds = S.sceneMode === 'clouds' && S.clouds;
-  window.KawaiiClouds?.setTheme(isDark);
+  const dim = Math.max(0.15, Math.min(0.80, (Number(S.scrimDim) || 42) / 100));
+  rootStyle.setProperty('--scrim-dim', dim.toFixed(2));
+  rootStyle.setProperty('--scrim-dim-ov', Math.min(0.90, dim + 0.28).toFixed(2));
+
+  const useClouds = S.sceneMode === 'clouds';
+  window.KawaiiClouds?.setTheme(true);
   window.KawaiiClouds?.setEnabled(useClouds);
-  window.KawaiiScene?.setTheme(isDark);
+  window.KawaiiScene?.setTheme(true);
   if (S.customVideoUrl) window.KawaiiScene?.setCustomVideo(S.customVideoUrl);
   else if (S.customSceneImg) window.KawaiiScene?.setCustomImage(S.customSceneImg);
   window.KawaiiScene?.setScene(S.sceneTheme);
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setRenderStyle(S.renderStyle);
   window.KawaiiScene?.setWeather(activeWeatherKind());
-  if (S.view === 'settings') renderSettings();
 }
 
 async function refreshWeather() {
@@ -220,6 +225,8 @@ async function refreshWeather() {
     if (res && res.kind) {
       liveWeather = res;
       applyTheme();
+      const wb = $('#setWeatherBadge');
+      if (wb) wb.textContent = `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`;
     }
   } catch {}
 }
@@ -235,6 +242,7 @@ function toggleFocus(want) {
   S.focus = typeof want === 'boolean' ? want : !S.focus;
   document.body.classList.toggle('is-focus', S.focus);
 }
+$('#btnFocusExit')?.addEventListener('click', () => toggleFocus(false));
 
 // Window controls & drag/resize
 $('#winMin').addEventListener('click', () => invoke('window_action', { action: 'minimize' }));
@@ -276,23 +284,6 @@ const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
   audio.currentTime = pct * audio.duration;
 });
 
-let actx = null, analyser = null, srcNode = null;
-function ensureAnalyser() {
-  if (analyser) {
-    if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
-    return;
-  }
-  try {
-    actx = new (window.AudioContext || window.webkitAudioContext)();
-    analyser = actx.createAnalyser();
-    analyser.fftSize = 128;
-    analyser.smoothingTimeConstant = 0.78;
-    srcNode = actx.createMediaElementSource(audio);
-    srcNode.connect(analyser);
-    analyser.connect(actx.destination);
-  } catch {}
-}
-
 function setVolume(v) {
   S.volume = Math.max(0, Math.min(1, v));
   S.muted = S.volume === 0;
@@ -316,12 +307,39 @@ $('#btnMute').addEventListener('click', () => {
   document.body.classList.toggle('is-muted', S.muted);
 });
 
+let audioErrRetries = 0;
+let audioRetryTimer = null;
 audio.addEventListener('waiting', () => { S.loading = true; document.body.classList.add('is-loading'); });
-audio.addEventListener('playing', () => { S.loading = false; document.body.classList.remove('is-loading'); });
-audio.addEventListener('canplay', () => { S.loading = false; document.body.classList.remove('is-loading'); });
+audio.addEventListener('playing', () => { S.loading = false; audioErrRetries = 0; document.body.classList.remove('is-loading'); });
+audio.addEventListener('canplay', () => { S.loading = false; audioErrRetries = 0; document.body.classList.remove('is-loading'); });
+audio.addEventListener('error', () => {
+  S.loading = false;
+  document.body.classList.remove('is-loading');
+  if (!S.playing || !cur?.track) return;
+  clearTimeout(audioRetryTimer);
+  if (audioErrRetries < 2) {
+    audioErrRetries++;
+    toast('AUDIO XATOSI · QAYTA ULANMOQDA…');
+    audioRetryTimer = setTimeout(() => {
+      if (!S.playing || !cur?.track) return;
+      audio.src = absUrl(cur.track.audioSrc);
+      if (S.mode === 'live') seekLive();
+      audio.play().catch(() => {});
+    }, 1800);
+  } else {
+    audioErrRetries = 0;
+    if (S.mode === 'pick') {
+      toast('TREK YUKLANMADI · KEYINGISI');
+      playNextTrack(false);
+    } else {
+      toast('EFIR UZILDI · QAYTA SOZLANMOQDA');
+      audioRetryTimer = setTimeout(() => tune(true), 3000);
+    }
+  }
+});
 audio.addEventListener('ended', () => {
   setTimeout(() => {
-    if (S.mode === 'pick') playNextTrack();
+    if (S.mode === 'pick') playNextTrack(true);
     else tune(true);
   }, 200);
 });
@@ -333,6 +351,17 @@ const artistsById = new Map();
 let schedule = { slots: [], skew: 0, station: null };
 let cur = null; // { track, slot }
 let pickQueue = [];
+let pickQueueLabel = "O'z tanlovim";
+
+function defaultPickQueue() {
+  const likedTracks = [...S.liked].map((id) => tracks.get(id)).filter(Boolean);
+  if (likedTracks.length) {
+    pickQueueLabel = 'Sevimlilar';
+    return likedTracks;
+  }
+  pickQueueLabel = 'Barcha qoʻshiqlar';
+  return [...tracks.values()];
+}
 
 function stationOf(t) {
   const c = String(t?.category || '').toLowerCase();
@@ -396,16 +425,30 @@ function hasKp() {
   return false;
 }
 
+function updatePlaybackControlsUI() {
+  const sh = $('#btnShuffle');
+  const rp = $('#btnRepeat');
+  if (sh) sh.classList.toggle('is-on', !!S.shuffle);
+  if (rp) {
+    rp.classList.toggle('is-on', S.repeat !== 'off');
+    rp.classList.toggle('is-one', S.repeat === 'one');
+    rp.title = S.repeat === 'one' ? 'Takrorlash: bitta (R)' : (S.repeat === 'all' ? 'Takrorlash: hammasi (R)' : "Takrorlash: o'chiq (R)");
+  }
+}
+
 function updateModeUI() {
   $$('#modePill .mp-btn').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === S.mode));
   $$('#stationTabs .st-tab').forEach((b) => b.classList.toggle('is-on', S.mode === 'live' && b.dataset.station === S.station));
   const isPick = S.mode === 'pick';
   $('#btnPrev').hidden = !isPick;
   $('#btnNext').hidden = !isPick;
+  $('#btnShuffle').hidden = !isPick;
+  $('#btnRepeat').hidden = !isPick;
   $('#liveDot').hidden = isPick;
   $('#listenersRow').hidden = isPick;
   $('#queueTitle').textContent = isPick ? 'NAVBAT' : 'EFIRDA';
-  $('#queueSub').textContent = isPick ? "O'z tanlovim" : 'Jonli jadval';
+  $('#queueSub').textContent = isPick ? `${pickQueueLabel} · ${pickQueue.length}` : 'Jonli jadval';
+  updatePlaybackControlsUI();
 }
 
 function setMode(want) {
@@ -416,11 +459,13 @@ function setMode(want) {
       return;
     }
     S.mode = 'pick';
-    if (!pickQueue.length) pickQueue = [...tracks.values()];
+    if (!pickQueue.length) pickQueue = defaultPickQueue();
     updateModeUI();
     renderQueue();
-    toast("O'Z TANLOVIM");
-    if (S.view === 'efir' && !cur) playPick(pickQueue[0]);
+    toast(`O'Z TANLOVIM · ${pickQueueLabel.toUpperCase()}`);
+    if (S.view === 'efir' && (!cur || S.mode === 'pick') && pickQueue.length) {
+      playPick(pickQueue[0], pickQueue, pickQueueLabel);
+    }
   } else {
     S.mode = 'live';
     updateModeUI();
@@ -481,14 +526,18 @@ function tune(force) {
   }
 }
 
-function playPick(t, list) {
+function playPick(t, list, label) {
   if (!t) return;
   if (!hasKp()) {
     toast("O'Z TANLOVIM · KAWAII PASS KERAK");
     return;
   }
-  if (Array.isArray(list) && list.length) pickQueue = list;
-  else if (!pickQueue.length) pickQueue = [...tracks.values()];
+  if (Array.isArray(list) && list.length) {
+    pickQueue = list;
+    if (label) pickQueueLabel = label;
+  } else if (!pickQueue.length) {
+    pickQueue = defaultPickQueue();
+  }
 
   S.mode = 'pick';
   cur = { track: t, slot: null };
@@ -500,17 +549,35 @@ function playPick(t, list) {
   S.playing = true;
   document.body.classList.add('is-playing');
   document.body.classList.remove('is-paused');
-  ensureAnalyser();
   audio.play().catch(() => {});
   updateModeUI();
   onTrack(t);
   syncListening();
 }
 
-function playNextTrack() {
+function playNextTrack(fromEnded = false) {
   if (S.mode !== 'pick' || !pickQueue.length) return;
+  if (fromEnded && S.repeat === 'one') {
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+    return;
+  }
   const idx = cur ? pickQueue.findIndex((t) => t.id === cur.track.id) : -1;
-  playPick(pickQueue[(idx + 1) % pickQueue.length], pickQueue);
+  let nextIdx = idx + 1;
+  if (S.shuffle && pickQueue.length > 1) {
+    do { nextIdx = Math.floor(Math.random() * pickQueue.length); } while (nextIdx === idx);
+  } else if (nextIdx >= pickQueue.length) {
+    if (fromEnded && S.repeat === 'off') {
+      S.playing = false;
+      audio.pause();
+      document.body.classList.remove('is-playing');
+      document.body.classList.add('is-paused');
+      syncListening();
+      return;
+    }
+    nextIdx = 0;
+  }
+  playPick(pickQueue[nextIdx], pickQueue);
 }
 
 function playPrevTrack() {
@@ -520,15 +587,30 @@ function playPrevTrack() {
   playPick(pickQueue[(idx - 1 + pickQueue.length) % pickQueue.length], pickQueue);
 }
 
+function toggleShuffle() {
+  S.shuffle = !S.shuffle;
+  store.set('shuffle', S.shuffle);
+  updatePlaybackControlsUI();
+  toast(S.shuffle ? 'ARALASH IJRO · YOQILDI' : "ARALASH IJRO · O'CHIRILDI");
+}
+
+function cycleRepeat() {
+  S.repeat = S.repeat === 'off' ? 'all' : (S.repeat === 'all' ? 'one' : 'off');
+  store.set('repeat', S.repeat);
+  updatePlaybackControlsUI();
+  toast(S.repeat === 'one' ? 'TAKRORLASH · BITTA' : (S.repeat === 'all' ? 'TAKRORLASH · HAMMASI' : "TAKRORLASH · O'CHIQ"));
+}
+
 function togglePlay() {
   S.playing = !S.playing;
   document.body.classList.toggle('is-playing', S.playing);
   document.body.classList.toggle('is-paused', !S.playing);
   if (S.playing) {
-    ensureAnalyser();
     if (S.mode === 'pick') {
-      if (!cur && tracks.size) playPick([...tracks.values()][0]);
-      else audio.play().catch(() => {});
+      if (!cur) {
+        if (!pickQueue.length) pickQueue = defaultPickQueue();
+        if (pickQueue.length) playPick(pickQueue[0], pickQueue);
+      } else audio.play().catch(() => {});
     } else {
       tune(true);
       audio.play().catch(() => {});
@@ -541,11 +623,15 @@ function togglePlay() {
 
 $('#btnPlay').addEventListener('click', togglePlay);
 $('#discToggle').addEventListener('click', () => toggleFocus());
-$('#btnNext').addEventListener('click', playNextTrack);
+$('#btnNext').addEventListener('click', () => playNextTrack(false));
 $('#btnPrev').addEventListener('click', playPrevTrack);
+$('#btnShuffle').addEventListener('click', toggleShuffle);
+$('#btnRepeat').addEventListener('click', cycleRepeat);
 
 // Live broadcast watchdog & listening stats counter
 let lastStatTs = Date.now();
+let countedTrackKey = null;
+let trackListenAcc = 0;
 setInterval(() => {
   const now = Date.now();
   if (S.playing && !audio.paused && cur?.track) {
@@ -557,16 +643,36 @@ setInterval(() => {
       st.seconds += dt;
       st.last = now;
       if (S.mode === 'live') st.radio += dt;
+      trackListenAcc += dt;
+      const trackKey = `${cur.track.id}:${cur.slot?.start || 'pick'}`;
+      if (trackListenAcc >= 15 && countedTrackKey !== trackKey) {
+        countedTrackKey = trackKey;
+        st.plays = (st.plays || 0) + 1;
+        store.set('songs', store.get('songs', 0) + 1);
+      }
       stats[cur.track.id] = st;
       store.set('listeningStats', stats);
     }
   }
   lastStatTs = now;
 
-  if (S.sleepUntil && now >= S.sleepUntil) {
-    S.sleepUntil = 0;
-    if (S.playing) togglePlay();
-    toast('UYQU TAYMERI · TOʻXTATILDI');
+  if (S.sleepUntil) {
+    const remMs = S.sleepUntil - now;
+    if (remMs <= 0) {
+      S.sleepUntil = 0;
+      if (S.playing) togglePlay();
+      toast('UYQU TAYMERI · TOʻXTATILDI');
+      const sub = $('#sleepSub');
+      if (sub) sub.textContent = 'Oʻchirilgan';
+      $$('[data-sleep]').forEach((b) => b.classList.toggle('is-on', b.dataset.sleep === '0'));
+    } else {
+      const sub = $('#sleepSub');
+      if (sub) {
+        const mins = Math.floor(remMs / 60000);
+        const secs = Math.floor((remMs % 60000) / 1000);
+        sub.textContent = `${mins} daq ${String(secs).padStart(2, '0')} son qoldi`;
+      }
+    }
   }
 
   if (S.mode !== 'live' || !schedule.slots.length) return;
@@ -695,7 +801,9 @@ function renderInfo(t) {
 function renderQueue() {
   const listEl = $('#queueList');
   if (S.mode === 'pick') {
-    const items = pickQueue.slice(0, 40);
+    const curIdx = cur?.track ? pickQueue.findIndex((t) => t.id === cur.track.id) : 0;
+    const start = Math.max(0, (curIdx >= 0 ? curIdx : 0) - 4);
+    const items = pickQueue.slice(start, start + 40);
     listEl.innerHTML = items.map((t) => {
       const on = cur?.track?.id === t.id;
       return `<li class="q-item is-pick ${on ? 'is-now' : ''}" data-tid="${esc(t.id)}">
@@ -710,6 +818,8 @@ function renderQueue() {
         if (t) playPick(t, pickQueue);
       });
     });
+    const nowEl = $('.q-item.is-now', listEl);
+    if (nowEl) nowEl.scrollIntoView({ block: 'nearest' });
     return;
   }
 
@@ -737,18 +847,13 @@ function updateLikeUI() {
 
 function onTrack(t) {
   if (!t) return;
+  countedTrackKey = null;
+  trackListenAcc = 0;
   const cov = absUrl(t.coverArt);
   vinyl.setCover(cov);
-  $('#trackCat').textContent = (S.mode === 'pick' ? "TANLOV · " : '') + (t.category || 'J-POP');
+  $('#trackCat').textContent = (S.mode === 'pick' ? 'TANLOV · ' : '') + (t.category || 'J-POP');
   $('#trackTitle').textContent = t.title;
   $('#trackArtistBtn').textContent = t.artist;
-
-  const stats = store.get('listeningStats', {});
-  const st = stats[t.id] || { plays: 0, seconds: 0, last: 0, radio: 0 };
-  st.plays = (st.plays || 0) + 1;
-  stats[t.id] = st;
-  store.set('listeningStats', stats);
-  store.set('songs', store.get('songs', 0) + 1);
 
   updateLikeUI();
   renderLyrics(t);
@@ -827,7 +932,7 @@ function createPlaylist(name) {
 
 function addTrackToPlaylist(plId, tid) {
   const pl = S.playlists.find((p) => p.id === plId);
-  if (!pl) return;
+  if (!pl) return false;
   pl.tracks = pl.tracks || pl.songs || [];
   if (!pl.tracks.includes(tid)) {
     pl.tracks.push(tid);
@@ -836,6 +941,46 @@ function addTrackToPlaylist(plId, tid) {
     renderSidebarPlaylists();
     scheduleSync();
     toast(`«${pl.name}» GA QOʻSHILDI`);
+    return true;
+  }
+  return false;
+}
+
+function removeTrackFromPlaylist(plId, tid) {
+  const pl = S.playlists.find((p) => p.id === plId);
+  if (!pl) return;
+  const arr = pl.tracks || pl.songs || [];
+  pl.tracks = arr.filter((id) => id !== tid);
+  pl.updated = Date.now();
+  store.set('playlists', S.playlists);
+  scheduleSync();
+  toast(`«${pl.name}» DAN OʻCHIRILDI`);
+  if (S.view === 'library' && S.libPage === 'pl:' + plId) renderLibrary();
+}
+
+function renamePlaylist(plId, newName) {
+  const pl = S.playlists.find((p) => p.id === plId);
+  const clean = (newName || '').trim();
+  if (!pl || !clean) return;
+  pl.name = clean;
+  pl.updated = Date.now();
+  store.set('playlists', S.playlists);
+  scheduleSync();
+  toast('PLEYLIST NOMI YANGILANDI');
+  if (S.view === 'library') renderLibrary();
+}
+
+function deletePlaylist(plId) {
+  S.playlists = S.playlists.filter((x) => x.id !== plId);
+  S.deletedPlaylists[plId] = Date.now();
+  store.set('playlists', S.playlists);
+  store.set('deletedPlaylists', S.deletedPlaylists);
+  renderSidebarPlaylists();
+  scheduleSync();
+  toast('PLEYLIST OʻCHIRILDI');
+  if (S.view === 'library') {
+    S.libPage = null;
+    renderLibrary();
   }
 }
 
@@ -852,7 +997,7 @@ $('#modalBackdrop').addEventListener('click', (e) => {
   if (e.target === $('#modalBackdrop')) closeModal();
 });
 
-function openCreatePlaylistModal() {
+function openCreatePlaylistModal(withTrackId = null) {
   openModal(`
     <h3 class="sec-h" style="margin-top:0">Yangi pleylist</h3>
     <input type="text" class="modal-input" id="mPlName" placeholder="Pleylist nomi…" maxlength="50">
@@ -866,40 +1011,106 @@ function openCreatePlaylistModal() {
   $('#mCancel').addEventListener('click', closeModal);
   const submit = () => {
     const id = createPlaylist(inp.value);
+    if (withTrackId) addTrackToPlaylist(id, withTrackId);
     closeModal();
-    S.libPage = 'pl:' + id;
-    switchView('library');
+    if (!withTrackId) {
+      S.libPage = 'pl:' + id;
+      switchView('library');
+    } else if (S.view === 'library') {
+      renderLibrary();
+    }
   };
   $('#mOk').addEventListener('click', submit);
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
 }
 
+function openRenamePlaylistModal(pl) {
+  openModal(`
+    <h3 class="sec-h" style="margin-top:0">Pleylist nomini oʻzgartirish</h3>
+    <input type="text" class="modal-input" id="mPlRename" value="${esc(pl.name)}" maxlength="50">
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
+      <button type="button" class="btn-primary" id="mOk">Saqlash</button>
+    </div>
+  `);
+  const inp = $('#mPlRename');
+  inp.focus();
+  inp.select();
+  $('#mCancel').addEventListener('click', closeModal);
+  const submit = () => {
+    renamePlaylist(pl.id, inp.value);
+    closeModal();
+  };
+  $('#mOk').addEventListener('click', submit);
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+}
+
+function openDeletePlaylistModal(pl) {
+  openModal(`
+    <h3 class="sec-h" style="margin-top:0">Pleylistni oʻchirish</h3>
+    <p class="info-desc" style="margin:8px 0 18px">«${esc(pl.name)}» pleylistini oʻchirasizmi? Bu amalni bekor qilib boʻlmaydi.</p>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
+      <button type="button" class="btn-primary" id="mOk" style="background:var(--red);color:#fff">Oʻchirish</button>
+    </div>
+  `);
+  $('#mCancel').addEventListener('click', closeModal);
+  $('#mOk').addEventListener('click', () => {
+    closeModal();
+    deletePlaylist(pl.id);
+  });
+}
+
 function openAddToPlaylistModal(tid) {
-  const rows = S.playlists.map((p) => {
+  const renderRows = () => S.playlists.map((p) => {
     const arr = p.tracks || p.songs || [];
     const has = arr.includes(tid);
-    return `<div class="song-row" data-pid="${esc(p.id)}">
+    return `<div class="song-row ${has ? 'is-now' : ''}" data-pid="${esc(p.id)}">
       <div class="song-info"><div class="song-t">${esc(p.name)}</div><div class="song-a">${arr.length} ta qoʻshiq</div></div>
-      <span class="chip">${has ? 'Qoʻshilgan' : '+ Qoʻshish'}</span>
+      <span class="chip">${has ? '✓ Qoʻshilgan' : '+ Qoʻshish'}</span>
     </div>`;
   }).join('');
+
   openModal(`
     <h3 class="sec-h" style="margin-top:0">Pleylistga qoʻshish</h3>
-    <div class="song-list" style="max-height:280px;overflow-y:auto;margin:10px 0">${rows || '<div class="empty-msg">Pleylistlar yoʻq</div>'}</div>
+    <div class="song-list" id="mPlList" style="max-height:280px;overflow-y:auto;margin:10px 0">${renderRows() || '<div class="empty-msg">Pleylistlar yoʻq</div>'}</div>
     <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px">
       <button type="button" class="btn-primary" id="mNewPl">+ Yangi pleylist</button>
       <button type="button" class="btn-ghost" id="mClose">Yopish</button>
     </div>
   `);
-  $$('.song-row', $('#modalBox')).forEach((el) => {
-    el.addEventListener('click', () => { addTrackToPlaylist(el.dataset.pid, tid); closeModal(); });
-  });
+  const bindList = () => {
+    $$('.song-row', $('#mPlList')).forEach((el) => {
+      el.addEventListener('click', () => {
+        const pid = el.dataset.pid;
+        const pl = S.playlists.find((x) => x.id === pid);
+        const arr = pl?.tracks || pl?.songs || [];
+        if (arr.includes(tid)) removeTrackFromPlaylist(pid, tid);
+        else addTrackToPlaylist(pid, tid);
+        $('#mPlList').innerHTML = renderRows();
+        bindList();
+      });
+    });
+  };
+  bindList();
   $('#mClose').addEventListener('click', closeModal);
-  $('#mNewPl').addEventListener('click', () => {
-    const id = createPlaylist('Mening pleylistim');
-    addTrackToPlaylist(id, tid);
-    closeModal();
-  });
+  $('#mNewPl').addEventListener('click', () => openCreatePlaylistModal(tid));
+}
+
+let chatUnreadCount = 0;
+function updateChatUnreadUI() {
+  const el = $('#chatUnread');
+  if (!el) return;
+  if (chatUnreadCount > 0) {
+    el.hidden = false;
+    el.textContent = chatUnreadCount > 99 ? '99+' : String(chatUnreadCount);
+  } else {
+    el.hidden = true;
+  }
+}
+function clearChatUnread() {
+  chatUnreadCount = 0;
+  updateChatUnreadUI();
 }
 
 /* ───────────── Navigation & Views */
@@ -913,6 +1124,7 @@ function switchView(view) {
   if (view === 'efir' && S.rightPane === 'chat') {
     chatWidget.hidden = false;
     $('#sideChatSlot').appendChild(chatWidget);
+    clearChatUnread();
     scrollChatBottom();
   } else {
     chatWidget.hidden = true;
@@ -922,6 +1134,7 @@ function switchView(view) {
   if (view === 'search') renderSearch();
   if (view === 'profile') renderProfile();
   if (view === 'settings') renderSettings();
+  syncListening();
 }
 
 $('#btnHomeBrand')?.addEventListener('click', () => switchView('efir'));
@@ -948,43 +1161,107 @@ $$('#rightTabs .r-tab').forEach((b) => {
     if (S.rightPane === 'chat' && S.view === 'efir') {
       chatWidget.hidden = false;
       $('#sideChatSlot').appendChild(chatWidget);
+      clearChatUnread();
       scrollChatBottom();
     } else {
       chatWidget.hidden = true;
     }
+    syncListening();
   });
 });
 
+/* ───────────── Radio Catalog Extra APIs (Plays, Monthly Listeners, Discography) */
+let radioPlaysCache = { data: null, at: 0 };
+async function getRadioPlays() {
+  const now = Date.now();
+  if (radioPlaysCache.data && now - radioPlaysCache.at < 10 * 60 * 1000) return radioPlaysCache.data;
+  try {
+    const r = await fetch(API + '/chat/stats');
+    if (r.ok) {
+      const j = await r.json();
+      radioPlaysCache = { data: j.plays || {}, at: now };
+      return radioPlaysCache.data;
+    }
+  } catch {}
+  return radioPlaysCache.data || {};
+}
+
+const radioDiscoCache = new Map();
+async function getRadioDisco(deezerId) {
+  if (!deezerId) return null;
+  if (radioDiscoCache.has(deezerId)) return radioDiscoCache.get(deezerId);
+  try {
+    const r = await fetch(`${API}/files/data/disco-${deezerId}.json`);
+    if (r.ok) {
+      const j = await r.json();
+      radioDiscoCache.set(deezerId, j);
+      return j;
+    }
+  } catch {}
+  return null;
+}
+
+const radioMonthlyCache = new Map();
+async function getRadioMonthly(arId, songIds) {
+  if (!songIds.length) return 0;
+  if (radioMonthlyCache.has(arId)) return radioMonthlyCache.get(arId);
+  try {
+    const r = await fetch(`${API}/chat/listeners?ids=${encodeURIComponent(songIds.slice(0, 400).join(','))}`);
+    if (r.ok) {
+      const j = await r.json();
+      if (typeof j.n === 'number') {
+        radioMonthlyCache.set(arId, j.n);
+        return j.n;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function artistTracks(ar) {
+  const names = [ar.name, ...(ar.aliases || [])].filter(Boolean).map((n) => n.toLowerCase());
+  return [...tracks.values()].filter((t) => {
+    const ta = (t.artist || '').toLowerCase();
+    return names.some((n) => ta === n || ta.includes(n));
+  });
+}
+
 /* ───────────── Kutubxona View */
-function songRowHtml(t) {
+function songRowHtml(t, opts = {}) {
   const on = cur?.track?.id === t.id;
   return `<div class="song-row ${on ? 'is-now' : ''}" data-tid="${esc(t.id)}">
+    ${opts.num != null ? `<span class="song-num">${opts.num}</span>` : ''}
     <img class="song-cov" src="${absUrl(t.coverArt)}" alt="" loading="lazy">
     <div class="song-info">
       <div class="song-t">${esc(t.title)}</div>
-      <div class="song-a">${esc(t.artist)}</div>
+      <div class="song-a">${esc(opts.sub || t.artist)}</div>
     </div>
-    <span class="song-cat">${esc(t.category || '')}</span>
+    ${opts.plays ? `<span class="song-plays">${opts.plays}×</span>` : `<span class="song-cat">${esc(t.category || '')}</span>`}
     <button type="button" class="act-btn row-like ${S.liked.has(t.id) ? 'is-liked' : ''}" data-like="${esc(t.id)}" title="Sevimli">
       <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
     </button>
     <button type="button" class="act-btn row-add" data-add="${esc(t.id)}" title="Pleylistga">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
     </button>
+    ${opts.removePlId ? `<button type="button" class="act-btn row-rem" data-rem-pl="${esc(opts.removePlId)}" data-rem-tid="${esc(t.id)}" title="Pleylistdan oʻchirish">×</button>` : ''}
     <span class="song-dur">${fmtTime(t.duration)}</span>
   </div>`;
 }
 
-function bindSongRows(root, list) {
-  $$('.song-row', root).forEach((el) => {
+function bindSongRows(root, list, label) {
+  $$('.song-row[data-tid]', root).forEach((el) => {
     el.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
       const t = tracks.get(el.dataset.tid);
-      if (t) playPick(t, list);
+      if (t) playPick(t, list, label);
     });
   });
   $$('.row-like', root).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); toggleLike(b.dataset.like); }));
   $$('.row-add', root).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); openAddToPlaylistModal(b.dataset.add); }));
+  $$('.row-rem', root).forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    removeTrackFromPlaylist(b.dataset.remPl, b.dataset.remTid);
+  }));
 }
 
 function collageHtml(songIds) {
@@ -998,26 +1275,95 @@ function collageHtml(songIds) {
   return `<div class="pl-art" style="color:var(--fg-50)">♪</div>`;
 }
 
+function renderReleaseCards(releases, arId) {
+  return `<div class="rel-grid">${releases.map((r) => {
+    const cov = absUrl(r.cover || r.thumb);
+    const kind = r.type === 'single' ? 'Singl' : (r.type === 'ep' ? 'EP' : 'Albom');
+    const oursCount = (r.tracks || []).filter((rt) => rt.track && tracks.has(rt.track)).length;
+    return `<div class="rel-card" data-rel="${esc(r.id)}" data-arid="${esc(arId)}">
+      <div class="rel-art" style="${cov ? `background-image:url('${cov}')` : ''}">
+        ${cov ? '' : '<span>♪</span>'}
+        ${oursCount ? `<span class="rel-ours">${oursCount} ▶</span>` : ''}
+      </div>
+      <div class="rel-title">${esc(r.title)}</div>
+      <div class="rel-meta">${r.year ? r.year + ' · ' : ''}${kind}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
 async function renderLibrary() {
   const root = $('#libraryRoot');
   const p = S.libPage;
 
   if (p === 'liked' || p === 'all') {
+    const label = p === 'liked' ? 'Sevimlilar' : 'Barcha qoʻshiqlar';
     const list = p === 'liked' ? [...S.liked].map((id) => tracks.get(id)).filter(Boolean) : [...tracks.values()];
     root.innerHTML = `
       <div class="pg-head">
         <div>
-          <button type="button" class="btn-ghost" id="libBack" style="margin-bottom:10px">‹ Orqaga</button>
-          <h2 class="pg-title">${p === 'liked' ? 'Sevimlilar' : 'Barcha qoʻshiqlar'}</h2>
+          <h2 class="pg-title">${label}</h2>
           <div class="pg-sub">${list.length} ta qoʻshiq</div>
         </div>
-        ${list.length ? `<button type="button" class="btn-primary" id="libPlayAll">Hammasini ijro etish</button>` : ''}
+        ${list.length ? `
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn-primary" id="libPlayAll">▶ Ijro etish</button>
+            <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
+          </div>
+        ` : ''}
       </div>
-      <div class="song-list">${list.length ? list.map(songRowHtml).join('') : '<div class="empty-msg">Hozircha boʻsh</div>'}</div>
+      <div class="song-list">${list.length ? list.map((t) => songRowHtml(t)).join('') : '<div class="empty-msg">Hozircha boʻsh</div>'}</div>
     `;
-    $('#libBack').addEventListener('click', () => { S.libPage = null; renderLibrary(); });
-    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list));
-    bindSongRows(root, list);
+    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list, label));
+    $('#libShuffle')?.addEventListener('click', () => {
+      const shuf = [...list].sort(() => Math.random() - 0.5);
+      playPick(shuf[0], shuf, label);
+    });
+    bindSongRows(root, list, label);
+    return;
+  }
+
+  if (p === 'artists') {
+    const arCounts = new Map();
+    for (const a of artistsList) arCounts.set(a.id, artistTracks(a).length);
+    const sorted = [...artistsList].sort((a, b) => (arCounts.get(b.id) - arCounts.get(a.id)) || a.name.localeCompare(b.name));
+
+    const drawGrid = (q) => {
+      const ql = q.trim().toLowerCase();
+      const filtered = ql
+        ? sorted.filter((a) => a.name.toLowerCase().includes(ql) || (a.aliases || []).some((al) => al.toLowerCase().includes(ql)))
+        : sorted;
+      const grid = $('#arAllGrid', root);
+      if (!grid) return;
+      grid.innerHTML = filtered.length ? filtered.map((a) => {
+        const pic = absUrl(a.picture || a.thumb || a.photo || a.image);
+        const cnt = arCounts.get(a.id) || 0;
+        return `<div class="ar-card" data-ar="${esc(a.id)}">
+          <div class="ar-pic lg" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((a.name[0] || 'K').toUpperCase())}</div>
+          <div class="ar-name">${esc(a.name)}</div>
+          <div class="ar-cnt">${cnt} ta qoʻshiq</div>
+        </div>`;
+      }).join('') : '<div class="empty-msg">Ijrochi topilmadi</div>';
+      $$('.ar-card', grid).forEach((el) => el.addEventListener('click', () => { S.libPage = 'ar:' + el.dataset.ar; renderLibrary(); }));
+    };
+
+    root.innerHTML = `
+      <div class="pg-head">
+        <div>
+          <h2 class="pg-title">Barcha ijrochilar</h2>
+          <div class="pg-sub">${artistsList.length} ta ijrochi</div>
+        </div>
+      </div>
+      <div class="search-bar">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="text" id="arSearchInp" placeholder="Ijrochi qidirish…" value="${esc(S.allArtistsQ)}">
+      </div>
+      <div class="ar-grid" id="arAllGrid"></div>
+    `;
+    drawGrid(S.allArtistsQ);
+    $('#arSearchInp', root).addEventListener('input', (e) => {
+      S.allArtistsQ = e.target.value;
+      drawGrid(S.allArtistsQ);
+    });
     return;
   }
 
@@ -1030,40 +1376,109 @@ async function renderLibrary() {
     root.innerHTML = `
       <div class="pg-head">
         <div>
-          <button type="button" class="btn-ghost" id="libBack" style="margin-bottom:10px">‹ Orqaga</button>
           <h2 class="pg-title">${esc(pl.name)}</h2>
           <div class="pg-sub">${list.length} ta qoʻshiq</div>
         </div>
-        <div style="display:flex;gap:8px">
-          ${list.length ? `<button type="button" class="btn-primary" id="libPlayAll">Ijro etish</button>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${list.length ? `<button type="button" class="btn-primary" id="libPlayAll">▶ Ijro etish</button>` : ''}
+          ${list.length ? `<button type="button" class="btn-ghost" id="libShuffle">Aralash</button>` : ''}
+          <button type="button" class="btn-ghost" id="libRenPl">Nomini oʻzgartirish</button>
           <button type="button" class="btn-ghost" id="libDelPl" style="color:var(--red)">Oʻchirish</button>
         </div>
       </div>
-      <div class="song-list">${list.length ? list.map(songRowHtml).join('') : '<div class="empty-msg">Qoʻshiqlar yoʻq — + tugmasi orqali qoʻshing</div>'}</div>
+      <div class="song-list">${list.length ? list.map((t) => songRowHtml(t, { removePlId: plId })).join('') : '<div class="empty-msg">Qoʻshiqlar yoʻq — + tugmasi orqali qoʻshing</div>'}</div>
     `;
-    $('#libBack').addEventListener('click', () => { S.libPage = null; renderLibrary(); });
-    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list));
-    $('#libDelPl').addEventListener('click', () => {
-      S.playlists = S.playlists.filter((x) => x.id !== plId);
-      S.deletedPlaylists[plId] = Date.now();
-      store.set('playlists', S.playlists);
-      store.set('deletedPlaylists', S.deletedPlaylists);
-      renderSidebarPlaylists();
-      scheduleSync();
-      S.libPage = null;
-      renderLibrary();
+    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list, pl.name));
+    $('#libShuffle')?.addEventListener('click', () => {
+      const shuf = [...list].sort(() => Math.random() - 0.5);
+      playPick(shuf[0], shuf, pl.name);
     });
-    bindSongRows(root, list);
+    $('#libRenPl').addEventListener('click', () => openRenamePlaylistModal(pl));
+    $('#libDelPl').addEventListener('click', () => openDeletePlaylistModal(pl));
+    bindSongRows(root, list, pl.name);
+    return;
+  }
+
+  if (p && p.startsWith('al:')) {
+    const [, arId, relId] = p.split(':');
+    const ar = artistsById.get(arId);
+    if (!ar) { S.libPage = null; renderLibrary(); return; }
+    root.innerHTML = `<div class="empty-msg">Reliz yuklanmoqda…</div>`;
+    const disco = await getRadioDisco(ar.deezer);
+    if (S.libPage !== p) return;
+    const rel = disco?.releases?.find((r) => String(r.id) === String(relId));
+    if (!rel) { S.libPage = 'ar:' + arId; renderLibrary(); return; }
+
+    const cov = absUrl(rel.cover || rel.thumb);
+    const kind = rel.type === 'single' ? 'SINGL' : (rel.type === 'ep' ? 'EP' : 'ALBOM');
+    const oursSongs = (rel.tracks || []).map((rt) => (rt.track ? tracks.get(rt.track) : null)).filter(Boolean);
+
+    root.innerHTML = `
+      <div class="card-box ar-hero-card al-hero">
+        ${cov ? `<div class="ar-backdrop" style="background-image:url('${cov}')"></div>` : ''}
+        <div class="ar-hero-inner">
+          <div class="al-hero-cov" style="${cov ? `background-image:url('${cov}')` : ''}">${cov ? '' : '♪'}</div>
+          <div style="flex:1;min-width:180px">
+            <span class="prof-badge is-adm">${kind}</span>
+            <h2 class="ar-hero-name">${esc(rel.title)}</h2>
+            <div class="ar-hero-meta">
+              <button type="button" class="btn-link" id="alArtistBtn">${esc(ar.name)}</button>
+              ${rel.year ? ` · ${rel.year}` : ''} · ${(rel.tracks || []).length} ta qoʻshiq${oursSongs.length ? ` · ${oursSongs.length} ta radioda` : ''}
+            </div>
+          </div>
+          ${oursSongs.length ? `
+            <div class="ar-hero-actions">
+              <button type="button" class="btn-primary" id="alPlayAll">▶ Tinglash</button>
+              <button type="button" class="btn-ghost" id="alShuffle">Aralash</button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Qoʻshiqlar roʻyxati</div>
+        <div class="song-list">
+          ${(rel.tracks || []).map((rt, idx) => {
+            const t = rt.track ? tracks.get(rt.track) : null;
+            if (t) return songRowHtml(t, { num: rt.n || idx + 1 });
+            return `<div class="song-row is-unavail">
+              <span class="song-num">${rt.n || idx + 1}</span>
+              <div class="song-info">
+                <div class="song-t">${esc(rt.title || 'Nomaʼlum')}</div>
+                <div class="song-a">Katalogda hozircha yoʻq</div>
+              </div>
+              <span class="song-dur">${fmtTime(rt.duration || 0)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    $('#alArtistBtn')?.addEventListener('click', () => { S.libPage = 'ar:' + arId; renderLibrary(); });
+    $('#alPlayAll')?.addEventListener('click', () => playPick(oursSongs[0], oursSongs, rel.title));
+    $('#alShuffle')?.addEventListener('click', () => {
+      const shuf = [...oursSongs].sort(() => Math.random() - 0.5);
+      playPick(shuf[0], shuf, rel.title);
+    });
+    bindSongRows(root, oursSongs, rel.title);
     return;
   }
 
   if (p && p.startsWith('ar:')) {
     const ar = artistsById.get(p.slice(3));
     if (!ar) { S.libPage = null; renderLibrary(); return; }
-    const list = [...tracks.values()].filter((t) => t.artist.toLowerCase().includes(ar.name.toLowerCase()));
+    const list = artistTracks(ar);
     const totalSec = list.reduce((s, t) => s + (t.duration || 0), 0);
     const pic = absUrl(ar.picture || ar.photo || ar.image);
-    const bioClean = ar.bio ? String(ar.bio).replace(/\.,\s*/g, '. ') : '';
+    const bioParagraphs = Array.isArray(ar.bio)
+      ? ar.bio.filter(Boolean)
+      : (ar.bio ? [String(ar.bio)] : []);
+    const aboutChips = [ar.genre, ar.origin, ar.since ? `${ar.since}-yildan` : ''].filter(Boolean);
+    const knownHits = Array.isArray(ar.known) ? ar.known.filter(Boolean) : [];
+    const hasAbout = bioParagraphs.length || aboutChips.length || knownHits.length;
+
+    const showAllLimit = 15;
+    let expandedSongs = false;
+    let bioExpanded = false;
 
     root.innerHTML = `
       <div class="card-box ar-hero-card">
@@ -1073,33 +1488,146 @@ async function renderLibrary() {
           <div style="flex:1;min-width:180px">
             <span class="prof-badge is-adm">IJROCHI</span>
             <h2 class="ar-hero-name">${esc(ar.name)}</h2>
-            <div class="ar-hero-meta">${list.length} ta qoʻshiq · ${fmtDurLong(totalSec)}</div>
+            ${ar.tagline ? `<div class="ar-tagline">${esc(ar.tagline)}</div>` : ''}
+            <div class="ar-hero-meta">${list.length} ta qoʻshiq · ${fmtDurLong(totalSec)}<span id="arMonthlySlot"></span></div>
           </div>
           ${list.length ? `
             <div class="ar-hero-actions">
-              <button type="button" class="btn-primary" id="libPlayAll">▶ Ijro etish</button>
+              <button type="button" class="btn-primary" id="libPlayAll">▶ Tinglash</button>
               <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
             </div>
           ` : ''}
         </div>
       </div>
-      ${bioClean ? `
-        <div class="card-box ar-bio-card">
-          <div class="sec-h" style="margin:0 0 8px">Ijrochi haqida</div>
-          <p class="info-desc" style="margin:0">${esc(bioClean)}</p>
+
+      <div id="arPopularSlot"></div>
+      <div id="arDiscoSlot"></div>
+
+      ${list.length ? `
+        <div class="card-box">
+          <div class="sec-head" style="margin-bottom:10px">
+            <div class="sec-h" style="margin:0">Barcha qoʻshiqlari (${list.length})</div>
+            ${list.length > showAllLimit ? `<button type="button" class="btn-link" id="arShowAllBtn">Barchasini koʻrsatish</button>` : ''}
+          </div>
+          <div class="song-list" id="arAllSongsList">${list.slice(0, showAllLimit).map((t) => songRowHtml(t)).join('')}</div>
         </div>
       ` : ''}
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Qoʻshiqlar (${list.length})</div>
-        <div class="song-list">${list.map(songRowHtml).join('')}</div>
-      </div>
+
+      ${hasAbout ? `
+        <div class="card-box ar-bio-card">
+          <div class="sec-head" style="margin-bottom:10px">
+            <div class="sec-h" style="margin:0">Ijrochi haqida</div>
+            ${bioParagraphs.length > 1 ? `<button type="button" class="btn-link" id="arBioToggle">Batafsil</button>` : ''}
+          </div>
+          ${aboutChips.length ? `<div class="chips" style="margin-bottom:12px">${aboutChips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : ''}
+          <div id="arBioParas">
+            ${bioParagraphs.slice(0, 1).map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('')}
+          </div>
+          ${knownHits.length ? `
+            <div class="ar-known-wrap">
+              <span class="ar-known-lbl">Mashhur xitlari:</span>
+              <div class="chips">${knownHits.map((k) => `<span class="chip">♪ ${esc(k)}</span>`).join('')}</div>
+            </div>
+          ` : ''}
+          ${ar.pictureSource ? `<div class="ar-pic-src">Rasm manbasi: ${esc(ar.pictureSource)}</div>` : ''}
+        </div>
+      ` : ''}
     `;
-    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list));
+
+    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list, ar.name));
     $('#libShuffle')?.addEventListener('click', () => {
       const shuf = [...list].sort(() => Math.random() - 0.5);
-      playPick(shuf[0], shuf);
+      playPick(shuf[0], shuf, ar.name);
     });
-    bindSongRows(root, list);
+    $('#arShowAllBtn', root)?.addEventListener('click', (e) => {
+      expandedSongs = !expandedSongs;
+      const box = $('#arAllSongsList', root);
+      const shown = expandedSongs ? list : list.slice(0, showAllLimit);
+      box.innerHTML = shown.map((t) => songRowHtml(t)).join('');
+      e.target.textContent = expandedSongs ? 'Yigʻish' : 'Barchasini koʻrsatish';
+      bindSongRows(box, list, ar.name);
+    });
+    $('#arBioToggle', root)?.addEventListener('click', (e) => {
+      bioExpanded = !bioExpanded;
+      const box = $('#arBioParas', root);
+      const shown = bioExpanded ? bioParagraphs : bioParagraphs.slice(0, 1);
+      box.innerHTML = shown.map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('');
+      e.target.textContent = bioExpanded ? 'Yigʻish' : 'Batafsil';
+    });
+    bindSongRows(root, list, ar.name);
+
+    const songIds = list.map((t) => t.id);
+    // Fetch async Artist enrichments: monthly listeners, global plays, discography
+    getRadioMonthly(ar.id, songIds).then((n) => {
+      if (S.libPage !== p || n == null) return;
+      const slot = $('#arMonthlySlot', root);
+      if (slot && n > 0) slot.textContent = ` · Oylik tinglovchilar: ${n}`;
+    });
+
+    getRadioPlays().then((plays) => {
+      if (S.libPage !== p || !list.length) return;
+      const popSlot = $('#arPopularSlot', root);
+      if (!popSlot) return;
+      const ranked = [...list].sort((a, b) => (plays[b.id] || 0) - (plays[a.id] || 0));
+      let popLimit = 5;
+      const drawPopular = () => {
+        const shown = ranked.slice(0, popLimit);
+        popSlot.innerHTML = `
+          <div class="card-box">
+            <div class="sec-head" style="margin-bottom:10px">
+              <div class="sec-h" style="margin:0">Mashhur</div>
+              ${ranked.length > 5 ? `<button type="button" class="btn-link" id="arPopMore">${popLimit === 5 ? 'Yana 5 ta' : 'Yigʻish'}</button>` : ''}
+            </div>
+            <div class="song-list">${shown.map((t, i) => songRowHtml(t, { num: i + 1, plays: plays[t.id] || 0 })).join('')}</div>
+          </div>
+        `;
+        bindSongRows(popSlot, ranked, ar.name);
+        $('#arPopMore', popSlot)?.addEventListener('click', () => {
+          popLimit = popLimit === 5 ? 10 : 5;
+          drawPopular();
+        });
+      };
+      drawPopular();
+    });
+
+    if (ar.deezer) {
+      getRadioDisco(ar.deezer).then((disco) => {
+        if (S.libPage !== p || !disco?.releases?.length) return;
+        const dSlot = $('#arDiscoSlot', root);
+        if (!dSlot) return;
+        const allRel = disco.releases;
+        const albums = allRel.filter((r) => r.type === 'album');
+        const singles = allRel.filter((r) => r.type === 'single' || r.type === 'ep');
+        const popularRel = [...allRel].sort((a, b) => {
+          const ao = (a.tracks || []).filter((rt) => rt.track && tracks.has(rt.track)).length;
+          const bo = (b.tracks || []).filter((rt) => rt.track && tracks.has(rt.track)).length;
+          return (bo - ao) || ((b.year || 0) - (a.year || 0));
+        });
+        const tabs = [['pop', 'Mashhur', popularRel]];
+        if (albums.length) tabs.push(['alb', `Albomlar (${albums.length})`, albums]);
+        if (singles.length) tabs.push(['sng', `Singl va EP (${singles.length})`, singles]);
+        let curTab = 'pop';
+
+        const drawDisco = () => {
+          const active = tabs.find((x) => x[0] === curTab) || tabs[0];
+          dSlot.innerHTML = `
+            <div class="card-box">
+              <div class="sec-head" style="margin-bottom:12px">
+                <div class="sec-h" style="margin:0">Diskografiya</div>
+                <div class="set-tabs">${tabs.map(([k, lbl]) => `<button type="button" class="f-pill ${curTab === k ? 'is-on' : ''}" data-ds="${k}">${lbl}</button>`).join('')}</div>
+              </div>
+              ${renderReleaseCards(active[2].slice(0, 12), ar.id)}
+            </div>
+          `;
+          $$('[data-ds]', dSlot).forEach((b) => b.addEventListener('click', () => { curTab = b.dataset.ds; drawDisco(); }));
+          $$('.rel-card', dSlot).forEach((el) => el.addEventListener('click', () => {
+            S.libPage = `al:${el.dataset.arid}:${el.dataset.rel}`;
+            renderLibrary();
+          }));
+        };
+        drawDisco();
+      });
+    }
     return;
   }
 
@@ -1125,10 +1653,14 @@ async function renderLibrary() {
       </div>
     </div>
 
-    ${artistsList.length ? `<div class="sec-h">Ijrochilar</div>
+    ${artistsList.length ? `
+      <div class="sec-head" style="margin:22px 0 12px">
+        <div class="sec-h" style="margin:0">Ijrochilar (${artistsList.length})</div>
+        <button type="button" class="btn-link" id="libAllArtists">Barchasini koʻrish ›</button>
+      </div>
       <div class="ar-row">${artistsList.slice(0, 24).map((a) => `
         <div class="ar-bubble" data-ar="${esc(a.id)}">
-          <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.photo || a.image)}')"></div>
+          <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.thumb || a.photo || a.image)}')"></div>
           <div class="ar-name">${esc(a.name)}</div>
         </div>`).join('')}
       </div>` : ''}
@@ -1151,10 +1683,11 @@ async function renderLibrary() {
     </div>
   `;
 
-  $('#libNewPl').addEventListener('click', openCreatePlaylistModal);
-  $('#plCreateCard').addEventListener('click', openCreatePlaylistModal);
+  $('#libNewPl').addEventListener('click', () => openCreatePlaylistModal());
+  $('#plCreateCard').addEventListener('click', () => openCreatePlaylistModal());
   $('#tileLiked').addEventListener('click', () => { S.libPage = 'liked'; renderLibrary(); });
   $('#tileAll').addEventListener('click', () => { S.libPage = 'all'; renderLibrary(); });
+  $('#libAllArtists')?.addEventListener('click', () => { S.libPage = 'artists'; renderLibrary(); });
   $$('.ar-bubble', root).forEach((el) => el.addEventListener('click', () => { S.libPage = 'ar:' + el.dataset.ar; renderLibrary(); }));
   $$('.pl-card[data-pl]', root).forEach((el) => el.addEventListener('click', () => { S.libPage = 'pl:' + el.dataset.pl; renderLibrary(); }));
 }
@@ -1167,27 +1700,54 @@ function renderSearch() {
       <div class="pg-head">
         <div>
           <h2 class="pg-title">Qidiruv</h2>
+          <div class="pg-sub">${tracks.size} ta qoʻshiq · ${artistsList.length} ta ijrochi</div>
         </div>
       </div>
       <div class="search-bar">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="text" id="srchInp" placeholder="Qoʻshiq, ijrochi yoki janr…" value="${esc(S.searchQ)}">
+        <button type="button" class="search-clear" id="srchClear" title="Tozalash" ${S.searchQ ? '' : 'hidden'}>×</button>
       </div>
-      <div class="filter-pills">
-        <button type="button" class="f-pill ${S.searchStation === 'all' ? 'is-on' : ''}" data-st="all">Barchasi</button>
-        <button type="button" class="f-pill ${S.searchStation === 'jpop' ? 'is-on' : ''}" data-st="jpop">J-POP FM</button>
-        <button type="button" class="f-pill ${S.searchStation === 'ost' ? 'is-on' : ''}" data-st="ost">OST FM</button>
-        <button type="button" class="f-pill ${S.searchStation === 'riot' ? 'is-on' : ''}" data-st="riot">RIOT FM</button>
+      <div class="search-toolbar">
+        <div class="filter-pills" style="margin:0">
+          <button type="button" class="f-pill ${S.searchStation === 'all' ? 'is-on' : ''}" data-st="all">Barchasi</button>
+          <button type="button" class="f-pill ${S.searchStation === 'jpop' ? 'is-on' : ''}" data-st="jpop">J-POP FM</button>
+          <button type="button" class="f-pill ${S.searchStation === 'ost' ? 'is-on' : ''}" data-st="ost">OST FM</button>
+          <button type="button" class="f-pill ${S.searchStation === 'riot' ? 'is-on' : ''}" data-st="riot">RIOT FM</button>
+        </div>
+        <div class="filter-pills" style="margin:0">
+          <button type="button" class="f-pill ${S.searchSort === 'default' ? 'is-on' : ''}" data-sort="default">Standart</button>
+          <button type="button" class="f-pill ${S.searchSort === 'az' ? 'is-on' : ''}" data-sort="az">A–Z</button>
+          <button type="button" class="f-pill ${S.searchSort === 'dur' ? 'is-on' : ''}" data-sort="dur">Davomiylik</button>
+        </div>
       </div>
       <div id="srchRes"></div>
     `;
-    $('#srchInp', root).addEventListener('input', (e) => {
+    const inp = $('#srchInp', root);
+    const clr = $('#srchClear', root);
+    inp.addEventListener('input', (e) => {
       S.searchQ = e.target.value;
+      S.searchLimit = 80;
+      clr.hidden = !S.searchQ;
       updateSearchResults();
     });
-    $$('.f-pill', root).forEach((b) => b.addEventListener('click', () => {
+    clr.addEventListener('click', () => {
+      S.searchQ = '';
+      S.searchLimit = 80;
+      inp.value = '';
+      clr.hidden = true;
+      inp.focus();
+      updateSearchResults();
+    });
+    $$('.f-pill[data-st]', root).forEach((b) => b.addEventListener('click', () => {
       S.searchStation = b.dataset.st;
-      $$('.f-pill', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.searchStation));
+      S.searchLimit = 80;
+      $$('.f-pill[data-st]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.searchStation));
+      updateSearchResults();
+    }));
+    $$('.f-pill[data-sort]', root).forEach((b) => b.addEventListener('click', () => {
+      S.searchSort = b.dataset.sort;
+      $$('.f-pill[data-sort]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.sort === S.searchSort));
       updateSearchResults();
     }));
   }
@@ -1199,25 +1759,55 @@ function updateSearchResults() {
   const box = $('#srchRes');
   if (!box) return;
   const q = S.searchQ.trim().toLowerCase();
-  const list = [...tracks.values()].filter((t) => {
+  let matched = [...tracks.values()].filter((t) => {
     if (S.searchStation !== 'all' && stationOf(t) !== S.searchStation) return false;
     if (!q) return true;
     return t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || (t.category || '').toLowerCase().includes(q);
-  }).slice(0, 120);
+  });
 
-  const arFound = q ? artistsList.filter((a) => a.name.toLowerCase().includes(q)).slice(0, 10) : [];
+  if (S.searchSort === 'az') matched = matched.sort((a, b) => a.title.localeCompare(b.title));
+  else if (S.searchSort === 'dur') matched = matched.sort((a, b) => (a.duration || 0) - (b.duration || 0));
+
+  const total = matched.length;
+  const shown = matched.slice(0, S.searchLimit);
+
+  const arFound = q ? artistsList.filter((a) =>
+    a.name.toLowerCase().includes(q) || (a.aliases || []).some((al) => al.toLowerCase().includes(q))
+  ).slice(0, 14) : [];
+
   let html = '';
+  if (!q && S.searchStation === 'all') {
+    const tags = ['YOASOBI', 'Ado', 'ZUTOMAYO', 'Yorushika', 'Bocchi', 'Arcane', 'OST'];
+    html += `<div class="filter-pills" style="margin:6px 0 14px">${tags.map((tag) => `<button type="button" class="f-pill" data-qtag="${tag}">${tag}</button>`).join('')}</div>`;
+  }
   if (arFound.length) {
-    html += `<div class="sec-h">Ijrochilar</div><div class="ar-row">${arFound.map((a) => `
+    html += `<div class="sec-h">Ijrochilar (${arFound.length})</div><div class="ar-row">${arFound.map((a) => `
       <div class="ar-bubble" data-ar="${esc(a.id)}">
-        <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.photo || a.image)}')"></div>
+        <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.thumb || a.photo || a.image)}')"></div>
         <div class="ar-name">${esc(a.name)}</div>
       </div>`).join('')}</div>`;
   }
-  html += `<div class="sec-h">Qoʻshiqlar (${list.length})</div><div class="song-list">${list.length ? list.map(songRowHtml).join('') : '<div class="empty-msg">Hech narsa topilmadi</div>'}</div>`;
+  html += `<div class="sec-h">Qoʻshiqlar (${total})</div><div class="song-list">${shown.length ? shown.map((t) => songRowHtml(t)).join('') : '<div class="empty-msg">Hech narsa topilmadi</div>'}</div>`;
+  if (total > shown.length) {
+    html += `<div style="display:flex;justify-content:center;margin-top:16px"><button type="button" class="btn-ghost" id="srchMoreBtn">Koʻproq koʻrsatish (${total - shown.length} ta qoldi)</button></div>`;
+  }
   box.innerHTML = html;
+
+  $$('[data-qtag]', box).forEach((b) => b.addEventListener('click', () => {
+    S.searchQ = b.dataset.qtag;
+    S.searchLimit = 80;
+    const inp = $('#srchInp');
+    if (inp) inp.value = S.searchQ;
+    const clr = $('#srchClear');
+    if (clr) clr.hidden = false;
+    updateSearchResults();
+  }));
+  $('#srchMoreBtn', box)?.addEventListener('click', () => {
+    S.searchLimit += 100;
+    updateSearchResults();
+  });
   $$('.ar-bubble', box).forEach((el) => el.addEventListener('click', () => { S.libPage = 'ar:' + el.dataset.ar; switchView('library'); }));
-  bindSongRows(box, list);
+  bindSongRows(box, matched, S.searchQ ? `Qidiruv: ${S.searchQ}` : 'Qidiruv');
 }
 
 /* ───────────── Chat WebSocket & Kawaii ID */
@@ -1265,10 +1855,108 @@ async function loadStickers() {
 
 let replyTo = null;
 const msgMap = new Map();
+let chatStaff = {};
+const typingUsers = new Map();
+let typingCleanTimer = null;
+let lastTypingSent = 0;
+let awaitingWhoisUid = null;
 const QUICK_REACT = ['❤️', '🔥', '😂', '😭'];
 
+function updateChatAuthUI() {
+  const authed = !!kid.acc;
+  const form = $('#chForm');
+  const gate = $('#chGuestGate');
+  if (form) form.hidden = !authed;
+  if (gate) gate.hidden = authed;
+  if (!authed) {
+    const stk = $('#chStickers');
+    const rep = $('#chReply');
+    if (stk) stk.hidden = true;
+    if (rep) rep.hidden = true;
+    replyTo = null;
+  }
+}
+
+$('#chGuestLogin')?.addEventListener('click', kidLogin);
+
+function renderTypingBar() {
+  const el = $('#chTyping');
+  if (!el) return;
+  const now = Date.now();
+  for (const [uid, info] of typingUsers.entries()) {
+    if (info.until <= now) typingUsers.delete(uid);
+  }
+  const names = [...typingUsers.values()].map((x) => x.name).filter(Boolean);
+  if (!names.length) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  el.hidden = false;
+  el.textContent = names.length === 1 ? `${names[0]} yozmoqda…` : `${names.slice(0, 2).join(', ')} yozmoqda…`;
+}
+
+function openUserCardModal(u) {
+  const av = avatarUrl(u.avatar);
+  const acc = u.account;
+  const card = u.card || {};
+  const nowTrack = card.now ? tracks.get(card.now) : null;
+  const roleTag = u.owner ? '<span class="prof-badge is-adm">OWNER</span>' : (u.admin ? '<span class="prof-badge is-adm">ADMIN</span>' : '');
+  const statusTxt = u.online ? (u.live ? 'Onlayn · Efirda' : 'Onlayn') : 'Oflayn';
+
+  openModal(`
+    <div class="uc-head">
+      <div class="uc-av" style="${av ? `background-image:url('${esc(av)}')` : ''}">${av ? '' : esc((u.name || 'K')[0].toUpperCase())}</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span style="font-family:var(--display);font-size:17px;font-weight:700">${esc(u.name || 'Mehmon')}</span>
+          ${roleTag}
+        </div>
+        <div style="font-size:12px;color:var(--fg-50);margin-top:2px">
+          ${acc?.username ? '@' + esc(acc.username) + ' · ' : ''}<span style="color:${u.online ? 'var(--green)' : 'var(--fg-50)'}">${statusTxt}</span>
+        </div>
+        ${acc?.level ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+          <span class="chip" style="color:var(--p);border-color:var(--p-25)">LVL ${acc.level}</span>
+          ${acc.displayLabel || acc.rank ? `<span class="chip">${esc(acc.displayLabel || acc.rank)}</span>` : ''}
+        </div>` : ''}
+      </div>
+    </div>
+
+    ${nowTrack ? `
+      <div class="prof-now" id="ucNowTrack" style="margin-top:14px">
+        <img class="song-cov" src="${absUrl(nowTrack.coverArt)}" alt="" style="width:40px;height:40px">
+        <div class="song-info">
+          <div class="prof-now-tag">HOZIR TINGLAYAPTI</div>
+          <div class="song-t">${esc(nowTrack.title)}</div>
+          <div class="song-a">${esc(nowTrack.artist)}</div>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="uc-stats">
+      <div class="stat-card"><div class="stat-v">${card.minutes || 0} daq</div><div class="stat-k">Tinglangan</div></div>
+      <div class="stat-card"><div class="stat-v">${card.plays || 0}</div><div class="stat-k">Qoʻshiqlar</div></div>
+      <div class="stat-card"><div class="stat-v">${card.likes || 0}</div><div class="stat-k">Sevimli</div></div>
+      <div class="stat-card"><div class="stat-v">${u.messages || 0}</div><div class="stat-k">Xabarlar</div></div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      ${acc?.username ? `<button type="button" class="btn-ghost" id="ucOpenKid">Kawaii ID ↗</button>` : ''}
+      <button type="button" class="btn-primary" id="ucClose">Yopish</button>
+    </div>
+  `);
+  $('#ucClose')?.addEventListener('click', closeModal);
+  $('#ucOpenKid')?.addEventListener('click', () => invoke('open_external_url', { url: `https://id.kawaii.uz/u/${acc.username}` }));
+  $('#ucNowTrack')?.addEventListener('click', () => {
+    if (nowTrack) {
+      closeModal();
+      playPick(nowTrack, [nowTrack], u.name);
+    }
+  });
+}
+
 function msgHtml(m) {
-  msgMap.set(m.id, m);
+  msgMap.set(Number(m.id), m);
   const av = avatarUrl(m.avatar);
   const time = new Date(m.ts).toTimeString().slice(0, 5);
   let body = '';
@@ -1278,19 +1966,25 @@ function msgHtml(m) {
   } else {
     body = `<div class="ch-txt">${esc(m.body).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div>`;
   }
-  const quote = m.replyTo ? `<div class="ch-quote">↩ ${esc(m.replyTo.name || '')}: ${esc(m.replyTo.body || '')}</div>` : '';
+  const rep = m.reply || m.replyTo;
+  const quote = rep ? `<div class="ch-quote">↩ ${esc(rep.name || '')}: ${esc(rep.body || '')}</div>` : '';
   const reacts = m.reactions ? Object.entries(m.reactions).filter(([, arr]) => arr.length).map(([em, arr]) =>
     `<button type="button" class="ch-rx ${arr.includes(chatId().uid) ? 'is-me' : ''}" data-rx="${esc(em)}">${em} ${arr.length}</button>`
   ).join('') : '';
 
-  const isMe = m.uid === chatId().uid;
+  const myKidId = kid.acc?.id || null;
+  const isMe = m.uid === chatId().uid || (myKidId && m.kid && m.kid === myKidId);
+  const isOwner = chatStaff[m.uid] === 2;
+  const isStaff = !!(m.admin || chatStaff[m.uid] > 0);
+  const canDel = !!(isMe || kid.you?.admin || kid.you?.owner);
+  const canPin = !!(kid.you?.admin || kid.you?.owner);
   const isSticker = m.kind === 'sticker';
-  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}">
+  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}" data-uid="${esc(m.uid || '')}">
     <div class="ch-av" style="${av ? `background-image:url('${av}')` : ''}" data-who="${esc(m.uid || '')}"></div>
     <div class="ch-bd ${isSticker ? 'is-sticker' : ''}">
       <div class="ch-meta">
         <span class="ch-name" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${esc(m.name)}</span>
-        ${m.admin ? '<span class="ch-adm">ADMIN</span>' : ''}
+        ${isOwner ? '<span class="ch-adm">OWNER</span>' : (isStaff ? '<span class="ch-adm">ADMIN</span>' : '')}
         <span class="ch-ts">${time}</span>
       </div>
       ${quote}${body}
@@ -1299,6 +1993,8 @@ function msgHtml(m) {
     <div class="ch-hover">
       ${QUICK_REACT.map((em) => `<button type="button" data-qrx="${em}">${em}</button>`).join('')}
       <button type="button" data-rep="1" title="Javob">↩</button>
+      ${canPin ? `<button type="button" data-pin="1" title="Qadash">📌</button>` : ''}
+      ${canDel ? `<button type="button" data-del="1" title="Oʻchirish">🗑</button>` : ''}
     </div>
   </div>`;
 }
@@ -1321,17 +2017,34 @@ function addMsgs(list, replace = false) {
 $('#chToBottom').addEventListener('click', scrollChatBottom);
 
 $('#chMsgs').addEventListener('click', (e) => {
+  const whoEl = e.target.closest('[data-who]');
+  if (whoEl && whoEl.dataset.who) {
+    if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return; }
+    awaitingWhoisUid = whoEl.dataset.who;
+    chatWs.send(JSON.stringify({ type: 'whois', uid: awaitingWhoisUid }));
+    return;
+  }
   const msgEl = e.target.closest('.ch-msg');
   if (!msgEl) return;
-  const id = msgEl.dataset.id;
+  const id = Number(msgEl.dataset.id);
   const qrx = e.target.closest('[data-qrx]');
   const rx = e.target.closest('[data-rx]');
   if (qrx || rx) {
+    if (!kid.acc) { toast('REAKSIYA UCHUN KAWAII ID BILAN KIRING'); kidLogin(); return; }
     const emoji = (qrx || rx).dataset.qrx || (qrx || rx).dataset.rx;
     if (chatWs && chatWs.readyState === 1) chatWs.send(JSON.stringify({ type: 'react', id, emoji }));
     return;
   }
+  if (e.target.closest('[data-del]')) {
+    if (chatWs && chatWs.readyState === 1) chatWs.send(JSON.stringify({ type: 'delete', id }));
+    return;
+  }
+  if (e.target.closest('[data-pin]')) {
+    if (chatWs && chatWs.readyState === 1) chatWs.send(JSON.stringify({ type: 'pin', id }));
+    return;
+  }
   if (e.target.closest('[data-rep]')) {
+    if (!kid.acc) { kidLogin(); return; }
     const m = msgMap.get(id);
     if (m) {
       replyTo = m;
@@ -1347,11 +2060,19 @@ $('#chStickerBtn').addEventListener('click', () => {
   if (!kid.acc) { kidLogin(); return; }
   $('#chStickers').hidden = !$('#chStickers').hidden;
 });
+$('#chInput').addEventListener('input', () => {
+  if (!kid.acc || !chatWs || chatWs.readyState !== 1) return;
+  const now = Date.now();
+  if (now - lastTypingSent > 2500) {
+    lastTypingSent = now;
+    chatWs.send(JSON.stringify({ type: 'typing' }));
+  }
+});
 
 function sendChat(payload) {
   if (!kid.acc) { kidLogin(); return; }
   if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return; }
-  chatWs.send(JSON.stringify({ type: 'send', ...payload, reply: replyTo ? replyTo.id : undefined }));
+  chatWs.send(JSON.stringify({ type: 'send', ...payload, reply: replyTo ? Number(replyTo.id) : undefined }));
   replyTo = null;
   $('#chReply').hidden = true;
 }
@@ -1391,26 +2112,64 @@ function connectChat() {
       presence(m);
       roomPin(m.room);
       kid.you = m.you || null;
+      if (m.staff) chatStaff = m.staff;
       if (kid.token) kidMe();
       syncListening();
     } else if (m.type === 'you') {
       kid.you = m.you || m;
+    } else if (m.type === 'staff') {
+      chatStaff = m.staff || {};
     } else if (m.type === 'msg') {
+      if (m.m?.uid) typingUsers.delete(m.m.uid);
+      renderTypingBar();
       addMsgs([m.m]);
+      const viewingChat = S.view === 'efir' && S.rightPane === 'chat';
+      if (!viewingChat && m.m?.uid !== chatId().uid) {
+        chatUnreadCount++;
+        updateChatUnreadUI();
+      }
+    } else if (m.type === 'typing') {
+      if (m.uid && m.uid !== chatId().uid) {
+        typingUsers.set(m.uid, { name: m.name || 'Kimdir', until: Date.now() + 3500 });
+        renderTypingBar();
+        clearTimeout(typingCleanTimer);
+        typingCleanTimer = setTimeout(renderTypingBar, 3600);
+      }
     } else if (m.type === 'presence') {
       presence(m);
     } else if (m.type === 'deleted') {
       $(`.ch-msg[data-id="${m.id}"]`)?.remove();
+      msgMap.delete(Number(m.id));
+    } else if (m.type === 'purged') {
+      $$(`.ch-msg[data-uid="${m.uid}"]`).forEach((el) => {
+        msgMap.delete(Number(el.dataset.id));
+        el.remove();
+      });
+    } else if (m.type === 'face') {
+      for (const [mid, msg] of msgMap.entries()) {
+        if (msg.uid === m.uid) {
+          msg.name = m.name || msg.name;
+          msg.avatar = m.avatar || msg.avatar;
+          const el = $(`.ch-msg[data-id="${mid}"]`);
+          if (el) el.outerHTML = msgHtml(msg);
+        }
+      }
     } else if (m.type === 'cleared') {
       $('#chMsgs').innerHTML = '';
+      msgMap.clear();
     } else if (m.type === 'room') {
       roomPin(m);
-    } else if (m.type === 'react') {
-      const msg = msgMap.get(m.id);
+    } else if (m.type === 'reactions' || m.type === 'react') {
+      const msg = msgMap.get(Number(m.id));
       if (msg) {
         msg.reactions = m.reactions;
         const el = $(`.ch-msg[data-id="${m.id}"]`);
         if (el) el.outerHTML = msgHtml(msg);
+      }
+    } else if (m.type === 'user') {
+      if (!awaitingWhoisUid || m.uid === awaitingWhoisUid) {
+        awaitingWhoisUid = null;
+        openUserCardModal(m);
       }
     } else if (m.type === 'error') {
       toast(String(m.text || 'XATO').toUpperCase());
@@ -1466,21 +2225,28 @@ function syncListening() {
     avatar: kid.acc ? (kid.acc.avatar ? 'k:' + kid.acc.avatar : 'p:0') : 'p:0',
     card: { now: nowId, likes: S.liked.size, plays: store.get('songs', 0), minutes: Math.round(store.get('listened', 0) / 60) },
   }));
-  chatWs.send(JSON.stringify({ type: 'presence', live: S.mode !== 'pick' && S.playing, viewing: true, fg: !document.hidden }));
+  chatWs.send(JSON.stringify({
+    type: 'presence',
+    live: S.mode !== 'pick' && S.playing,
+    viewing: S.view === 'efir' && S.rightPane === 'chat',
+    fg: !document.hidden,
+  }));
 }
 
 /* ───────────── Kawaii ID Auth & Safe Sync */
 function updateAccountUI() {
   const a = kid.acc;
   const av = $('#sbAv');
-  if (!av) return;
-  if (a) {
-    if (a.avatar) { av.style.backgroundImage = `url('${a.avatar}')`; av.textContent = ''; }
-    else { av.style.backgroundImage = ''; av.textContent = (a.name || 'K')[0].toUpperCase(); }
-  } else {
-    av.style.backgroundImage = '';
-    av.textContent = 'K';
+  if (av) {
+    if (a) {
+      if (a.avatar) { av.style.backgroundImage = `url('${a.avatar}')`; av.textContent = ''; }
+      else { av.style.backgroundImage = ''; av.textContent = (a.name || 'K')[0].toUpperCase(); }
+    } else {
+      av.style.backgroundImage = '';
+      av.textContent = 'K';
+    }
   }
+  updateChatAuthUI();
   if (S.view === 'profile') renderProfile();
 }
 
@@ -1602,6 +2368,17 @@ function fmtDateShort(iso) {
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
 }
 
+function fmtRelTime(ts) {
+  if (!ts) return '';
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diff < 60) return 'Hozirgina';
+  const mins = Math.floor(diff / 60);
+  if (mins < 60) return `${mins} daq oldin`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} soat oldin`;
+  return `${Math.floor(hrs / 24)} kun oldin`;
+}
+
 async function renderProfile(skipFetch = false) {
   const root = $('#profileRoot');
   const listenedSec = store.get('listened', 0);
@@ -1613,13 +2390,18 @@ async function renderProfile(skipFetch = false) {
   // Compute local listening analytics
   const rawStats = store.get('listeningStats', {});
   const statEntries = Object.entries(rawStats)
-    .map(([id, v]) => ({ id, plays: v.plays || 0, sec: v.seconds || 0, tr: tracks.get(id) }))
+    .map(([id, v]) => ({ id, plays: v.plays || 0, sec: v.seconds || 0, last: v.last || 0, tr: tracks.get(id) }))
     .filter((x) => x.tr);
   statEntries.sort((x, y) => (y.plays - x.plays) || (y.sec - x.sec));
 
   const topTracks = statEntries.length
     ? statEntries.slice(0, 5)
-    : [...S.liked].slice(0, 5).map((id) => ({ id, plays: 1, sec: 0, tr: tracks.get(id) })).filter((x) => x.tr);
+    : [...S.liked].slice(0, 5).map((id) => ({ id, plays: 1, sec: 0, last: 0, tr: tracks.get(id) })).filter((x) => x.tr);
+
+  const recentTracks = statEntries
+    .filter((x) => x.last > 0)
+    .sort((x, y) => y.last - x.last)
+    .slice(0, 6);
 
   // Station breakdown
   const stCounts = { jpop: 0, ost: 0, riot: 0 };
@@ -1800,6 +2582,24 @@ async function renderProfile(skipFetch = false) {
         ` : ''}
       </div>
     </div>
+
+    ${recentTracks.length ? `
+      <div class="card-box">
+        <div class="sec-h" style="margin-top:0">Soʻnggi tinglanganlar</div>
+        <div class="prof-rec-grid">
+          ${recentTracks.map((x) => `
+            <div class="prof-top-row prof-rec-row" data-rec="${esc(x.tr.id)}">
+              <img class="song-cov" src="${absUrl(x.tr.coverArt)}" alt="" style="width:36px;height:36px">
+              <div class="song-info">
+                <div class="song-t">${esc(x.tr.title)}</div>
+                <div class="song-a">${esc(x.tr.artist)}</div>
+              </div>
+              <span class="prof-rec-time">${fmtRelTime(x.last)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
   `;
 
   $('#btnLogin', root)?.addEventListener('click', kidLogin);
@@ -1818,7 +2618,11 @@ async function renderProfile(skipFetch = false) {
 
   $$('[data-tid]', root).forEach((el) => el.addEventListener('click', () => {
     const tr = tracks.get(el.dataset.tid);
-    if (tr) playPick(tr, topTracks.map((x) => x.tr));
+    if (tr) playPick(tr, topTracks.map((x) => x.tr), 'Eng koʻp tinglanganlar');
+  }));
+  $$('[data-rec]', root).forEach((el) => el.addEventListener('click', () => {
+    const tr = tracks.get(el.dataset.rec);
+    if (tr) playPick(tr, recentTracks.map((x) => x.tr), 'Soʻnggi tinglanganlar');
   }));
   $$('[data-ar]', root).forEach((el) => el.addEventListener('click', () => {
     S.libPage = 'ar:' + el.dataset.ar;
@@ -1836,6 +2640,8 @@ async function renderProfile(skipFetch = false) {
   }
 }
 
+let activeSleepMin = 0;
+
 function renderSettings() {
   const root = $('#settingsRoot');
   const wBadge = liveWeather
@@ -1846,138 +2652,198 @@ function renderSettings() {
     S.sceneFilter === 'all' || (S.sceneFilter === 'anim' ? isAnim : cat === S.sceneFilter)
   ));
 
+  let bodyHtml = '';
+  if (S.settingsTab === 'look') {
+    bodyHtml = `
+      <div class="card-box">
+        <div class="set-head">
+          <div>
+            <div class="set-t">Ilova rangi (Kawaii Ecosystem)</div>
+            <div class="set-d">Kawaii ekotizimidagi servislar rangini tanlang</div>
+          </div>
+        </div>
+        <div class="accent-grid">
+          ${ACCENT_THEMES.map((ac) => `
+            <button type="button" class="accent-card ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}">
+              <span class="accent-dot" style="background:${ac.hex};box-shadow:0 0 12px ${ac.hex}88"></span>
+              <div style="min-width:0">
+                <div class="accent-name">${ac.name}</div>
+                <div class="accent-sub">${ac.sub}</div>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card-box">
+        <div class="set-row" style="padding-top:0">
+          <div>
+            <div class="set-t">Render uslubi</div>
+            <div class="set-d">Rangli ASCII belgilar, LED piksel toʻri yoki asl HD sifat</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+            ${[['ascii', 'ASCII Art'], ['dots', 'LED nuqta'], ['clean', 'Asl (HD)']].map(([k, lbl]) => `
+              <button type="button" class="f-pill ${S.renderStyle === k ? 'is-on' : ''}" data-rs="${k}">${lbl}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="set-row">
+          <div>
+            <div class="set-t">Fon qoraytirish</div>
+            <div class="set-d">Yorugʻ fonlarda matn oʻqilishini yaxshilash</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <input type="range" id="setDimRange" class="dim-slider" min="15" max="80" step="1" value="${S.scrimDim}">
+            <span class="mono-time" id="setDimVal" style="width:36px;text-align:right">${S.scrimDim}%</span>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (S.settingsTab === 'scenes') {
+    bodyHtml = `
+      <div class="card-box">
+        <div class="scene-block" style="border-bottom:0;padding-bottom:0">
+          <div class="set-head">
+            <div>
+              <div class="set-t">Sahna mavzusi</div>
+              <div class="set-d">Jonli piksel-art animatsiyalar, vokaloidlar va anime manzaralari</div>
+            </div>
+            <div class="set-tabs">
+              ${[['all', 'Barchasi'], ['anim', 'Jonli (ANIM)'], ['anime', 'Anime'], ['japan', 'Yaponiya'], ['vocaloid', 'Vokaloid & J-Pop']].map(([k, lbl]) => `
+                <button type="button" class="f-pill ${S.sceneFilter === k ? 'is-on' : ''}" data-sf="${k}">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="scene-grid">
+            ${shownScenes.map(([id, name, sub, thumb, isAnim]) => `
+              <button type="button" class="scene-card ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
+                <div class="scene-thumb" style="background-image:url('${thumb}')">${isAnim ? '<span class="scene-badge">ANIM</span>' : ''}</div>
+                <div class="scene-name">${name}</div>
+                <div class="scene-sub">${sub}</div>
+              </button>
+            `).join('')}
+            <button type="button" class="scene-card ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
+              ${S.customVideoUrl
+                ? `<div class="scene-thumb is-add"><span class="scene-badge">VIDEO</span>▶</div>`
+                : S.customSceneImg
+                  ? `<div class="scene-thumb" style="background-image:url('${S.customSceneImg}')"></div>`
+                  : `<div class="scene-thumb is-add">+</div>`}
+              <div class="scene-name">Oʻz rasmingiz / video</div>
+              <div class="scene-sub">${S.customVideoUrl ? 'Video faqat shu seansda' : (S.customSceneImg ? 'Boshqa fayl yuklash' : 'Rasm yoki MP4/WebM')}</div>
+            </button>
+          </div>
+          <input type="file" id="inpCustomScene" accept="image/*,video/mp4,video/webm" hidden>
+        </div>
+      </div>
+    `;
+  } else if (S.settingsTab === 'atmo') {
+    bodyHtml = `
+      <div class="card-box">
+        <div class="set-row" style="padding-top:0">
+          <div>
+            <div class="set-t">Fon sahnasi va vaqt</div>
+            <div class="set-d" id="setWeatherBadge">${esc(wBadge)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
+            ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
+          </div>
+        </div>
+        <div class="set-row">
+          <div>
+            <div class="set-t">Ob-havo effekti</div>
+            <div class="set-d">Avtomatik joylashuv boʻyicha yoki qoʻlda tanlang</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
+            ${WEATHER_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  } else {
+    const remMs = S.sleepUntil ? Math.max(0, S.sleepUntil - Date.now()) : 0;
+    const sleepText = remMs > 0
+      ? `${Math.floor(remMs / 60000)} daq ${String(Math.floor((remMs % 60000) / 1000)).padStart(2, '0')} son qoldi`
+      : 'Oʻchirilgan';
+    bodyHtml = `
+      <div class="card-box">
+        <div class="set-row" style="padding-top:0">
+          <div><div class="set-t">Uyqu taymeri</div><div class="set-d" id="sleepSub">${sleepText}</div></div>
+          <div style="display:flex;gap:6px">
+            ${[0, 15, 30, 60].map((m) => `<button type="button" class="f-pill ${(S.sleepUntil ? activeSleepMin === m : m === 0) ? 'is-on' : ''}" data-sleep="${m}">${m === 0 ? "O'chirish" : m + ' daq'}</button>`).join('')}
+          </div>
+        </div>
+        <div class="sec-h" style="margin:14px 0 10px">Tezkor tugmalar</div>
+        <div class="hk-grid">
+          <div class="hk-item"><span>Ijro / Pauza</span><span class="chip">Space</span></div>
+          <div class="hk-item"><span>Stansiyalar</span><span class="chip">1 · 2 · 3</span></div>
+          <div class="hk-item"><span>Aralash / Takrorlash</span><span class="chip">S · R</span></div>
+          <div class="hk-item"><span>Ovoz / Oʻchirish</span><span class="chip">↑ · ↓ · M</span></div>
+          <div class="hk-item"><span>Zen / Sevimli / Qidiruv</span><span class="chip">Z · L · Ctrl+K</span></div>
+          <div class="hk-item"><span>Toʻliq ekran / Yopish</span><span class="chip">F11 · Esc</span></div>
+        </div>
+      </div>
+      <div class="card-box">
+        <div class="set-row" style="padding:0">
+          <div>
+            <div class="set-t">Kawaii Radio Desktop</div>
+            <div class="set-d">Versiya ${VERSION} · Test tarmogʻi (redesign-v2)</div>
+          </div>
+          <span class="chip">${kid.acc ? 'Kawaii ID ulangan' : 'Mehmon rejimi'}</span>
+        </div>
+      </div>
+    `;
+  }
+
   root.innerHTML = `
     <div class="pg-head">
       <div>
         <h2 class="pg-title">Sozlamalar</h2>
-        <div class="pg-sub">Kawaii Radio Desktop v${VERSION} (redesign-v2)</div>
       </div>
     </div>
-
-    <div class="card-box">
-      <div class="set-head">
-        <div>
-          <div class="set-t">Ilova rangi (Kawaii Ecosystem)</div>
-          <div class="set-d">Kawaii ekotizimidagi servislar rangini tanlang</div>
-        </div>
-      </div>
-      <div class="accent-grid">
-        ${ACCENT_THEMES.map((ac) => `
-          <button type="button" class="accent-card ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}">
-            <span class="accent-dot" style="background:${ac.hex};box-shadow:0 0 12px ${ac.hex}88"></span>
-            <div style="min-width:0">
-              <div class="accent-name">${ac.name}</div>
-              <div class="accent-sub">${ac.sub}</div>
-            </div>
-          </button>
-        `).join('')}
-      </div>
+    <div class="set-nav">
+      ${[['look', 'Koʻrinish'], ['scenes', 'Sahnalar'], ['atmo', 'Atmosfera'], ['system', 'Audio & Tizim']].map(([k, lbl]) => `
+        <button type="button" class="set-nav-btn ${S.settingsTab === k ? 'is-on' : ''}" data-stab="${k}">${lbl}</button>
+      `).join('')}
     </div>
-
-    <div class="card-box">
-      <div class="scene-block" style="border-bottom:0;padding-bottom:0">
-        <div class="set-head">
-          <div>
-            <div class="set-t">Sahna mavzusi</div>
-            <div class="set-d">Jonli piksel-art animatsiyalar, vokaloidlar va anime manzaralari</div>
-          </div>
-          <div class="set-tabs">
-            ${[['all', 'Barchasi'], ['anim', 'Jonli (ANIM)'], ['anime', 'Anime'], ['japan', 'Yaponiya'], ['vocaloid', 'Vokaloid & J-Pop']].map(([k, lbl]) => `
-              <button type="button" class="f-pill ${S.sceneFilter === k ? 'is-on' : ''}" data-sf="${k}">${lbl}</button>
-            `).join('')}
-          </div>
-        </div>
-        <div class="scene-grid">
-          ${shownScenes.map(([id, name, sub, thumb, isAnim]) => `
-            <button type="button" class="scene-card ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
-              <div class="scene-thumb" style="background-image:url('${thumb}')">${isAnim ? '<span class="scene-badge">ANIM</span>' : ''}</div>
-              <div class="scene-name">${name}</div>
-              <div class="scene-sub">${sub}</div>
-            </button>
-          `).join('')}
-          <button type="button" class="scene-card ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
-            ${S.customVideoUrl
-              ? `<div class="scene-thumb is-add"><span class="scene-badge">VIDEO</span>▶</div>`
-              : S.customSceneImg
-                ? `<div class="scene-thumb" style="background-image:url('${S.customSceneImg}')"></div>`
-                : `<div class="scene-thumb is-add">+</div>`}
-            <div class="scene-name">Oʻz rasmingiz / video</div>
-            <div class="scene-sub">${(S.customSceneImg || S.customVideoUrl) ? 'Boshqa fayl yuklash' : 'Rasm yoki MP4/WebM tanlang'}</div>
-          </button>
-        </div>
-        <input type="file" id="inpCustomScene" accept="image/*,video/mp4,video/webm" hidden>
-      </div>
-    </div>
-
-    <div class="card-box">
-      <div class="sec-h" style="margin-top:0">Atmosfera va ob-havo</div>
-      <div class="set-row">
-        <div>
-          <div class="set-t">Fon sahnasi va vaqt</div>
-          <div class="set-d">${esc(wBadge)}</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
-          ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
-        </div>
-      </div>
-      <div class="set-row">
-        <div>
-          <div class="set-t">Ob-havo effekti</div>
-          <div class="set-d">Avtomatik joylashuv boʻyicha yoki qoʻlda tanlang</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
-          ${WEATHER_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`).join('')}
-        </div>
-      </div>
-      <div class="set-row">
-        <div>
-          <div class="set-t">Render uslubi</div>
-          <div class="set-d">Rangli ASCII belgilar, LED piksel toʻri yoki asl HD sifat</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-          ${[['ascii', 'ASCII Art'], ['dots', 'LED nuqta'], ['clean', 'Asl (HD)']].map(([k, lbl]) => `
-            <button type="button" class="f-pill ${S.renderStyle === k ? 'is-on' : ''}" data-rs="${k}">${lbl}</button>
-          `).join('')}
-        </div>
-      </div>
-      <div class="set-row">
-        <div><div class="set-t">Qorongʻi mavzu</div><div class="set-d">Qora / oq interfeys</div></div>
-        <button type="button" class="switch ${S.theme !== 'light' ? 'is-on' : ''}" id="setTheme"></button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-t">Piksel bulutlar</div><div class="set-d">«Bulut» fon rejimida jonli bulutlar</div></div>
-        <button type="button" class="switch ${S.clouds ? 'is-on' : ''}" id="setClouds"></button>
-      </div>
-    </div>
-
-    <div class="card-box">
-      <div class="set-row" style="padding-top:0">
-        <div><div class="set-t">Uyqu taymeri</div><div class="set-d" id="sleepSub">${S.sleepUntil ? 'Faol' : 'Oʻchirilgan'}</div></div>
-        <div style="display:flex;gap:6px">
-          ${[0, 15, 30, 60].map((m) => `<button type="button" class="f-pill" data-sleep="${m}">${m === 0 ? "O'chirish" : m + ' daq'}</button>`).join('')}
-        </div>
-      </div>
-      <div class="sec-h" style="margin:14px 0 10px">Tezkor tugmalar</div>
-      <div class="hk-grid">
-        <div class="hk-item"><span>Ijro / Pauza</span><span class="chip">Space</span></div>
-        <div class="hk-item"><span>Stansiyalar</span><span class="chip">1 · 2 · 3</span></div>
-        <div class="hk-item"><span>Ovoz / Oʻchirish</span><span class="chip">↑ · ↓ · M</span></div>
-        <div class="hk-item"><span>Zen / Sevimli / Qidiruv</span><span class="chip">Z · L · Ctrl+K</span></div>
-        <div class="hk-item"><span>Toʻliq ekran</span><span class="chip">F11</span></div>
-      </div>
-    </div>
+    ${bodyHtml}
   `;
+
+  $$('[data-stab]', root).forEach((b) => b.addEventListener('click', () => {
+    S.settingsTab = b.dataset.stab;
+    renderSettings();
+  }));
 
   $$('[data-ac]', root).forEach((b) => b.addEventListener('click', () => {
     S.accent = b.dataset.ac;
     store.set('accent', S.accent);
+    $$('[data-ac]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.ac === S.accent));
     applyTheme();
-    renderSettings();
   }));
+
+  $$('[data-rs]', root).forEach((b) => b.addEventListener('click', () => {
+    S.renderStyle = b.dataset.rs;
+    store.set('renderStyle', S.renderStyle);
+    $$('[data-rs]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.rs === S.renderStyle));
+    applyTheme();
+  }));
+
+  const dimRange = $('#setDimRange', root);
+  if (dimRange) {
+    dimRange.style.setProperty('--vol-pct', (((S.scrimDim - 15) / 65) * 100).toFixed(1) + '%');
+    dimRange.addEventListener('input', (e) => {
+      S.scrimDim = parseInt(e.target.value, 10);
+      store.set('scrimDim', S.scrimDim);
+      $('#setDimVal', root).textContent = `${S.scrimDim}%`;
+      dimRange.style.setProperty('--vol-pct', (((S.scrimDim - 15) / 65) * 100).toFixed(1) + '%');
+      applyTheme();
+    });
+  }
+
   $$('[data-sf]', root).forEach((b) => b.addEventListener('click', () => {
     S.sceneFilter = b.dataset.sf;
     renderSettings();
   }));
+
   $$('[data-st]', root).forEach((b) => b.addEventListener('click', () => {
     S.sceneTheme = b.dataset.st;
     store.set('sceneTheme', S.sceneTheme);
@@ -1985,9 +2851,11 @@ function renderSettings() {
       S.sceneMode = 'live';
       store.set('sceneMode', S.sceneMode);
     }
+    $$('[data-st]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.sceneTheme));
+    $('#btnCustomScene', root)?.classList.remove('is-on');
     applyTheme();
-    renderSettings();
   }));
+
   const inpCustom = $('#inpCustomScene', root);
   $('#btnCustomScene', root)?.addEventListener('click', () => {
     if ((S.customSceneImg || S.customVideoUrl) && S.sceneTheme !== 'custom') {
@@ -1997,8 +2865,9 @@ function renderSettings() {
         S.sceneMode = 'live';
         store.set('sceneMode', S.sceneMode);
       }
+      $$('[data-st]', root).forEach((x) => x.classList.remove('is-on'));
+      $('#btnCustomScene', root)?.classList.add('is-on');
       applyTheme();
-      renderSettings();
     } else {
       inpCustom?.click();
     }
@@ -2016,6 +2885,7 @@ function renderSettings() {
         store.set('sceneMode', S.sceneMode);
       }
       applyTheme();
+      toast('VIDEO FAOL · FAQAT SHU SEANS UCHUN');
       renderSettings();
       return;
     }
@@ -2046,41 +2916,27 @@ function renderSettings() {
     };
     reader.readAsDataURL(file);
   });
+
   $$('[data-sc]', root).forEach((b) => b.addEventListener('click', () => {
     S.sceneMode = b.dataset.sc;
     store.set('sceneMode', S.sceneMode);
+    $$('[data-sc]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.sc === S.sceneMode));
     applyTheme();
-    renderSettings();
   }));
   $$('[data-wt]', root).forEach((b) => b.addEventListener('click', () => {
     S.weatherOverride = b.dataset.wt;
     store.set('weatherOverride', S.weatherOverride);
+    $$('[data-wt]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.wt === S.weatherOverride));
     applyTheme();
-    renderSettings();
   }));
-  $$('[data-rs]', root).forEach((b) => b.addEventListener('click', () => {
-    S.renderStyle = b.dataset.rs;
-    store.set('renderStyle', S.renderStyle);
-    applyTheme();
-    renderSettings();
-  }));
-  $('#setTheme', root).addEventListener('click', () => {
-    S.theme = S.theme === 'dark' ? 'light' : 'dark';
-    store.set('theme', S.theme);
-    applyTheme();
-    renderSettings();
-  });
-  $('#setClouds', root).addEventListener('click', () => {
-    S.clouds = !S.clouds;
-    store.set('clouds', S.clouds);
-    applyTheme();
-    renderSettings();
-  });
   $$('[data-sleep]', root).forEach((b) => b.addEventListener('click', () => {
     const m = parseInt(b.dataset.sleep, 10);
+    activeSleepMin = m;
     S.sleepUntil = m > 0 ? Date.now() + m * 60000 : 0;
+    $$('[data-sleep]', root).forEach((x) => x.classList.toggle('is-on', Number(x.dataset.sleep) === m));
+    const sub = $('#sleepSub', root);
+    if (sub) sub.textContent = m > 0 ? `${m} daq 00 son qoldi` : 'Oʻchirilgan';
     toast(m > 0 ? `UYQU TAYMERI · ${m} DAQIQA` : 'UYQU TAYMERI OʻCHIRILDI');
-    renderSettings();
   }));
 }
 
@@ -2100,6 +2956,8 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '1') tuneStation('jpop');
   else if (e.key === '2') tuneStation('ost');
   else if (e.key === '3') tuneStation('riot');
+  else if (e.key.toLowerCase() === 's' && S.mode === 'pick') toggleShuffle();
+  else if (e.key.toLowerCase() === 'r' && S.mode === 'pick') cycleRepeat();
   else if (e.key.toLowerCase() === 'z') toggleZen();
   else if (e.key.toLowerCase() === 'l') toggleLike();
   else if (e.key.toLowerCase() === 'm') $('#btnMute').click();
@@ -2111,7 +2969,15 @@ window.addEventListener('keydown', (e) => {
 
 if (tauri && tauri.event) {
   tauri.event.listen('tray-toggle', () => togglePlay());
-  tauri.event.listen('tray-next', () => playNextTrack());
+  tauri.event.listen('tray-next', () => {
+    if (S.mode === 'pick') {
+      playNextTrack(false);
+    } else {
+      const idx = STATIONS.findIndex((x) => x.id === S.station);
+      const next = STATIONS[(idx + 1) % STATIONS.length];
+      if (next) tuneStation(next.id);
+    }
+  });
 }
 
 /* ───────────── Frame Loop */
@@ -2127,16 +2993,15 @@ function frame(now) {
     }
   }
   const pct = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
-  const isDark = S.theme !== 'light';
 
   $('#posTime').textContent = fmtTime(pos);
   $('#durTime').textContent = fmtTime(dur);
 
   const ac = currentAccent();
-  vinyl.setState({ playing: S.playing, progress: pct, dark: isDark, accentHex: ac.hex, accentRgb: ac.rgb });
+  vinyl.setState({ playing: S.playing, progress: pct, dark: true, accentHex: ac.hex, accentRgb: ac.rgb });
   vinyl.render(now);
 
-  pixelBar.setState({ progress: pct, playing: S.playing, dark: isDark, seekable: S.mode === 'pick', accentRgb: ac.rgb });
+  pixelBar.setState({ progress: pct, playing: S.playing, dark: true, seekable: S.mode === 'pick', accentRgb: ac.rgb });
   pixelBar.render(now);
 
   updateLyricHighlight(pos);

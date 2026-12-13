@@ -38,15 +38,9 @@
         </button>
 
         <div class="st-tabs" id="stationTabs" role="tablist">
-          <button type="button" class="st-tab is-on" data-station="jpop">
-            <span>J-POP</span><span class="st-cnt" data-cnt="jpop" hidden>0</span>
-          </button>
-          <button type="button" class="st-tab" data-station="ost">
-            <span>OST</span><span class="st-cnt" data-cnt="ost" hidden>0</span>
-          </button>
-          <button type="button" class="st-tab" data-station="riot">
-            <span>RIOT</span><span class="st-cnt" data-cnt="riot" hidden>0</span>
-          </button>
+          <button type="button" class="st-tab is-on" data-station="jpop"><span>J-POP</span></button>
+          <button type="button" class="st-tab" data-station="ost"><span>OST</span></button>
+          <button type="button" class="st-tab" data-station="riot"><span>RIOT</span></button>
         </div>
       </div>
 
@@ -95,6 +89,7 @@
     <main id="viewport">
       <!-- VIEW 1: EFIR (Asymmetric Borderless Floating HUD) -->
       <section class="view is-on" id="view-efir">
+        <button type="button" class="focus-exit" id="btnFocusExit" title="Yopish (Esc)">×</button>
         <div class="hud-left">
           <!-- Top-Left Floating Queue -->
           <div class="hud-queue zen-hide">
@@ -132,6 +127,9 @@
 
               <div class="deck-controls">
                 <div class="ctrl-main">
+                  <button type="button" class="act-btn pick-only" id="btnShuffle" title="Aralash (S)" hidden>
+                    <svg viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                  </button>
                   <button type="button" class="act-btn" id="btnLike" title="Sevimli (L)">
                     <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
                   </button>
@@ -148,6 +146,10 @@
                   </button>
                   <button type="button" class="act-btn" id="btnAddPl" title="Pleylistga qo'shish">
                     <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  </button>
+                  <button type="button" class="act-btn pick-only" id="btnRepeat" title="Takrorlash (R)" hidden>
+                    <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                    <span class="rep-one">1</span>
                   </button>
                 </div>
 
@@ -174,7 +176,7 @@
           <div class="r-tabs" id="rightTabs">
             <button type="button" class="r-tab is-on" data-pane="lyr">Matn</button>
             <button type="button" class="r-tab" data-pane="info">Tavsif</button>
-            <button type="button" class="r-tab" data-pane="chat">Chat <span class="r-badge" id="sideOnline">0</span></button>
+            <button type="button" class="r-tab" data-pane="chat">Chat <span class="r-unread" id="chatUnread" hidden>0</span><span class="r-badge" id="sideOnline">0</span></button>
           </div>
 
           <div class="r-body">
@@ -244,6 +246,10 @@
         <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
       </button>
     </form>
+    <div class="ch-guest" id="chGuestGate" hidden>
+      <span>Chatda yozish uchun Kawaii ID bilan kiring</span>
+      <button type="button" class="btn-primary ch-guest-btn" id="chGuestLogin">Kirish</button>
+    </div>
   </div>
 
   <!-- Modal & Toast -->

@@ -2,17 +2,113 @@
 // (rendered panels + live content) is in ui/.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, WebviewWindow};
 
 /// The window size (logical px) before full screen, so leaving full screen returns to it.
 static LAST_W: AtomicU32 = AtomicU32::new(1280);
 static LAST_H: AtomicU32 = AtomicU32::new(800);
+static LAST_SAVE_MS: AtomicU64 = AtomicU64::new(0);
 const MIN_W: f64 = 920.0;
 const MIN_H: f64 = 620.0;
 const DEFAULT_W: f64 = 1280.0;
 const DEFAULT_H: f64 = 800.0;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WindowState {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    maximized: bool,
+}
+
+fn state_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_local_data_dir().ok().map(|d| d.join("window_state.json"))
+}
+
+fn save_window_state(app: &tauri::AppHandle, w: &WebviewWindow) {
+    if w.is_minimized().unwrap_or(false) || w.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    let Some(path) = state_path(app) else { return };
+    let maximized = w.is_maximized().unwrap_or(false);
+    let mut prev: Option<WindowState> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let st = if maximized {
+        WindowState {
+            x: prev.as_ref().map(|p| p.x).unwrap_or(100.0),
+            y: prev.as_ref().map(|p| p.y).unwrap_or(100.0),
+            w: prev.as_ref().map(|p| p.w).unwrap_or(LAST_W.load(Ordering::Relaxed) as f64),
+            h: prev.as_ref().map(|p| p.h).unwrap_or(LAST_H.load(Ordering::Relaxed) as f64),
+            maximized: true,
+        }
+    } else {
+        let Ok(sz) = w.inner_size() else { return };
+        let Ok(pos) = w.outer_position() else { return };
+        let Ok(sf) = w.scale_factor() else { return };
+        if sf <= 0.0 { return; }
+        let lw = (sz.width as f64 / sf).round();
+        let lh = (sz.height as f64 / sf).round();
+        if lw < MIN_W || lh < MIN_H { return; }
+        let lx = (pos.x as f64 / sf).round();
+        let ly = (pos.y as f64 / sf).round();
+        LAST_W.store(lw as u32, Ordering::Relaxed);
+        LAST_H.store(lh as u32, Ordering::Relaxed);
+        prev = Some(WindowState { x: lx, y: ly, w: lw, h: lh, maximized: false });
+        prev.unwrap()
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string(&st) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+fn restore_window_state(app: &tauri::AppHandle, w: &WebviewWindow) {
+    let Some(path) = state_path(app) else { return };
+    let Ok(txt) = std::fs::read_to_string(&path) else { return };
+    let Ok(st) = serde_json::from_str::<WindowState>(&txt) else { return };
+    if !st.w.is_finite() || !st.h.is_finite() || !st.x.is_finite() || !st.y.is_finite() {
+        return;
+    }
+    let (max_w, max_h) = fit_bounds(w);
+    let lw = st.w.max(MIN_W).min(max_w.max(MIN_W));
+    let lh = st.h.max(MIN_H).min(max_h.max(MIN_H));
+    LAST_W.store(lw as u32, Ordering::Relaxed);
+    LAST_H.store(lh as u32, Ordering::Relaxed);
+    size_to(w, lw, lh);
+
+    let mut on_screen = false;
+    if let Ok(monitors) = w.available_monitors() {
+        for m in monitors {
+            let sf = m.scale_factor();
+            if sf <= 0.0 { continue; }
+            let wa = m.work_area();
+            let ax = wa.position.x as f64 / sf;
+            let ay = wa.position.y as f64 / sf;
+            let aw = wa.size.width as f64 / sf;
+            let ah = wa.size.height as f64 / sf;
+            let overlap_x = (st.x + lw).min(ax + aw) - st.x.max(ax);
+            let overlap_y = (st.y + lh).min(ay + ah) - st.y.max(ay);
+            if overlap_x >= 120.0 && overlap_y >= 120.0 {
+                on_screen = true;
+                break;
+            }
+        }
+    }
+    if on_screen {
+        let _ = w.set_position(tauri::LogicalPosition::new(st.x, st.y));
+    } else {
+        let _ = w.center();
+    }
+    if st.maximized {
+        let _ = w.maximize();
+    }
+}
 
 /// Resize to a width and height; the window can be dragged freely, never below MIN_W x MIN_H.
 fn size_to(window: &WebviewWindow, w: f64, h: f64) {
@@ -547,6 +643,26 @@ fn main() {
                 if let Ok(h) = w.hwnd() {
                     native::setup(h.0 as isize);
                 }
+                restore_window_state(app.handle(), &w);
+                let ah = app.handle().clone();
+                let wc = w.clone();
+                w.on_window_event(move |ev| match ev {
+                    tauri::WindowEvent::CloseRequested { .. } => {
+                        save_window_state(&ah, &wc);
+                    }
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        let prev = LAST_SAVE_MS.load(Ordering::Relaxed);
+                        if now.saturating_sub(prev) >= 400 {
+                            LAST_SAVE_MS.store(now, Ordering::Relaxed);
+                            save_window_state(&ah, &wc);
+                        }
+                    }
+                    _ => {}
+                });
             }
             if let Ok(menu) = Menu::with_items(app, &[
                 &MenuItem::with_id(app, "show", "Ochish / Yashirish", true, None::<&str>)?,
