@@ -202,6 +202,7 @@ function applyTheme() {
   rootStyle.setProperty('--p-rgb', ac.rgb.join(', '));
   rootStyle.setProperty('--p-10', `rgba(${ac.rgb.join(',')}, 0.14)`);
   rootStyle.setProperty('--p-25', `rgba(${ac.rgb.join(',')}, 0.28)`);
+  rootStyle.setProperty('--btn-fg', ac.id === 'mono' ? '#0b0c10' : '#ffffff');
 
   const dim = Math.max(0.15, Math.min(0.80, (Number(S.scrimDim) || 42) / 100));
   rootStyle.setProperty('--scrim-dim', dim.toFixed(2));
@@ -999,7 +1000,8 @@ $('#modalBackdrop').addEventListener('click', (e) => {
 
 function openCreatePlaylistModal(withTrackId = null) {
   openModal(`
-    <h3 class="sec-h" style="margin-top:0">Yangi pleylist</h3>
+    <div class="modal-kicker">PLEYLIST</div>
+    <h3 class="modal-title">Yangi pleylist</h3>
     <input type="text" class="modal-input" id="mPlName" placeholder="Pleylist nomi…" maxlength="50">
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
@@ -1026,7 +1028,8 @@ function openCreatePlaylistModal(withTrackId = null) {
 
 function openRenamePlaylistModal(pl) {
   openModal(`
-    <h3 class="sec-h" style="margin-top:0">Pleylist nomini oʻzgartirish</h3>
+    <div class="modal-kicker">PLEYLIST</div>
+    <h3 class="modal-title">Nomini oʻzgartirish</h3>
     <input type="text" class="modal-input" id="mPlRename" value="${esc(pl.name)}" maxlength="50">
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
@@ -1047,8 +1050,9 @@ function openRenamePlaylistModal(pl) {
 
 function openDeletePlaylistModal(pl) {
   openModal(`
-    <h3 class="sec-h" style="margin-top:0">Pleylistni oʻchirish</h3>
-    <p class="info-desc" style="margin:8px 0 18px">«${esc(pl.name)}» pleylistini oʻchirasizmi? Bu amalni bekor qilib boʻlmaydi.</p>
+    <div class="modal-kicker" style="color:var(--red)">TASDIQLASH</div>
+    <h3 class="modal-title">Pleylistni oʻchirish</h3>
+    <p class="info-desc" style="margin:10px 0 20px">«${esc(pl.name)}» pleylistini oʻchirasizmi? Bu amalni bekor qilib boʻlmaydi.</p>
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
       <button type="button" class="btn-primary" id="mOk" style="background:var(--red);color:#fff">Oʻchirish</button>
@@ -1072,8 +1076,9 @@ function openAddToPlaylistModal(tid) {
   }).join('');
 
   openModal(`
-    <h3 class="sec-h" style="margin-top:0">Pleylistga qoʻshish</h3>
-    <div class="song-list" id="mPlList" style="max-height:280px;overflow-y:auto;margin:10px 0">${renderRows() || '<div class="empty-msg">Pleylistlar yoʻq</div>'}</div>
+    <div class="modal-kicker">KUTUBXONA</div>
+    <h3 class="modal-title">Pleylistga qoʻshish</h3>
+    <div class="song-list" id="mPlList" style="max-height:260px;overflow-y:auto;margin:14px 0">${renderRows() || '<div class="empty-msg">Pleylistlar yoʻq</div>'}</div>
     <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px">
       <button type="button" class="btn-primary" id="mNewPl">+ Yangi pleylist</button>
       <button type="button" class="btn-ghost" id="mClose">Yopish</button>
@@ -1414,29 +1419,34 @@ async function renderLibrary() {
     const oursSongs = (rel.tracks || []).map((rt) => (rt.track ? tracks.get(rt.track) : null)).filter(Boolean);
 
     root.innerHTML = `
-      <div class="card-box ar-hero-card al-hero">
-        ${cov ? `<div class="ar-backdrop" style="background-image:url('${cov}')"></div>` : ''}
-        <div class="ar-hero-inner">
-          <div class="al-hero-cov" style="${cov ? `background-image:url('${cov}')` : ''}">${cov ? '' : '♪'}</div>
-          <div style="flex:1;min-width:180px">
-            <span class="prof-badge is-adm">${kind}</span>
-            <h2 class="ar-hero-name">${esc(rel.title)}</h2>
-            <div class="ar-hero-meta">
-              <button type="button" class="btn-link" id="alArtistBtn">${esc(ar.name)}</button>
-              ${rel.year ? ` · ${rel.year}` : ''} · ${(rel.tracks || []).length} ta qoʻshiq${oursSongs.length ? ` · ${oursSongs.length} ta radioda` : ''}
+      <div class="ar-stage">
+        ${cov ? `<div class="ar-atmo" style="background-image:url('${cov}')"></div>` : ''}
+        <div class="ar-stage-grid is-album">
+          <div class="ar-portrait" style="${cov ? `background-image:url('${cov}')` : ''}">${cov ? '' : '♪'}</div>
+          <div class="ar-head-col">
+            <div class="ar-kicker-row">
+              <span class="ar-tag-mono">${kind}</span>
+              ${rel.year ? `<span class="ar-meta-dot">·</span><span class="ar-meta-mono">${rel.year}</span>` : ''}
+              <span class="ar-meta-dot">·</span>
+              <span class="ar-meta-mono">${(rel.tracks || []).length} ta qoʻshiq</span>
             </div>
+            <h2 class="ar-title">${esc(rel.title)}</h2>
+            <div class="ar-sub-row">
+              <button type="button" class="btn-link" id="alArtistBtn" style="font-size:14px">${esc(ar.name)}</button>
+              ${oursSongs.length ? `<span class="ar-meta-mono"> · ${oursSongs.length} ta radioda</span>` : ''}
+            </div>
+            ${oursSongs.length ? `
+              <div class="ar-actions-bar">
+                <button type="button" class="btn-primary" id="alPlayAll">▶ Tinglash</button>
+                <button type="button" class="btn-ghost" id="alShuffle">Aralash</button>
+              </div>
+            ` : ''}
           </div>
-          ${oursSongs.length ? `
-            <div class="ar-hero-actions">
-              <button type="button" class="btn-primary" id="alPlayAll">▶ Tinglash</button>
-              <button type="button" class="btn-ghost" id="alShuffle">Aralash</button>
-            </div>
-          ` : ''}
         </div>
       </div>
 
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Qoʻshiqlar roʻyxati</div>
+      <div class="ar-sec">
+        <div class="ar-sec-head"><h3 class="ar-sec-title">Qoʻshiqlar roʻyxati</h3></div>
         <div class="song-list">
           ${(rel.tracks || []).map((rt, idx) => {
             const t = rt.track ? tracks.get(rt.track) : null;
@@ -1474,29 +1484,51 @@ async function renderLibrary() {
       : (ar.bio ? [String(ar.bio)] : []);
     const aboutChips = [ar.genre, ar.origin, ar.since ? `${ar.since}-yildan` : ''].filter(Boolean);
     const knownHits = Array.isArray(ar.known) ? ar.known.filter(Boolean) : [];
-    const hasAbout = bioParagraphs.length || aboutChips.length || knownHits.length;
 
     const showAllLimit = 15;
     let expandedSongs = false;
     let bioExpanded = false;
 
     root.innerHTML = `
-      <div class="card-box ar-hero-card">
-        ${pic ? `<div class="ar-backdrop" style="background-image:url('${pic}')"></div>` : ''}
-        <div class="ar-hero-inner">
-          <div class="ar-hero-pic" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((ar.name[0] || 'K').toUpperCase())}</div>
-          <div style="flex:1;min-width:180px">
-            <span class="prof-badge is-adm">IJROCHI</span>
-            <h2 class="ar-hero-name">${esc(ar.name)}</h2>
-            ${ar.tagline ? `<div class="ar-tagline">${esc(ar.tagline)}</div>` : ''}
-            <div class="ar-hero-meta">${list.length} ta qoʻshiq · ${fmtDurLong(totalSec)}<span id="arMonthlySlot"></span></div>
-          </div>
-          ${list.length ? `
-            <div class="ar-hero-actions">
-              <button type="button" class="btn-primary" id="libPlayAll">▶ Tinglash</button>
-              <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
+      <div class="ar-stage">
+        ${pic ? `<div class="ar-atmo" style="background-image:url('${pic}')"></div>` : ''}
+        <div class="ar-stage-grid">
+          <div class="ar-portrait" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((ar.name[0] || 'K').toUpperCase())}</div>
+          <div class="ar-head-col">
+            <div class="ar-kicker-row">
+              <span class="ar-tag-mono">IJROCHI</span>
+              ${aboutChips.map((c) => `<span class="ar-meta-dot">·</span><span class="ar-meta-mono">${esc(c)}</span>`).join('')}
             </div>
-          ` : ''}
+            <h2 class="ar-title">${esc(ar.name)}</h2>
+            ${ar.tagline ? `<div class="ar-tagline">${esc(ar.tagline)}</div>` : ''}
+
+            ${bioParagraphs.length || knownHits.length ? `
+              <div class="ar-bio-inline">
+                <div id="arBioParas">
+                  ${bioParagraphs.slice(0, 1).map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('')}
+                </div>
+                <div id="arBioExtra" hidden>
+                  ${bioParagraphs.slice(1).map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('')}
+                  ${knownHits.length ? `
+                    <div class="ar-known-wrap">
+                      <span class="ar-known-lbl">Mashhur xitlari:</span>
+                      <div class="chips">${knownHits.map((k) => `<span class="chip">♪ ${esc(k)}</span>`).join('')}</div>
+                    </div>
+                  ` : ''}
+                  ${ar.pictureSource ? `<div class="ar-pic-src">Rasm manbasi: ${esc(ar.pictureSource)}</div>` : ''}
+                </div>
+                ${(bioParagraphs.length > 1 || knownHits.length) ? `<button type="button" class="btn-link ar-bio-btn" id="arBioToggle">Batafsil ▾</button>` : ''}
+              </div>
+            ` : ''}
+
+            <div class="ar-actions-bar">
+              ${list.length ? `
+                <button type="button" class="btn-primary" id="libPlayAll">▶ Tinglash</button>
+                <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
+              ` : ''}
+              <span class="ar-stats-inline">${list.length} ta qoʻshiq · ${fmtDurLong(totalSec)}<span id="arMonthlySlot"></span></span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1504,32 +1536,12 @@ async function renderLibrary() {
       <div id="arDiscoSlot"></div>
 
       ${list.length ? `
-        <div class="card-box">
-          <div class="sec-head" style="margin-bottom:10px">
-            <div class="sec-h" style="margin:0">Barcha qoʻshiqlari (${list.length})</div>
+        <div class="ar-sec is-last">
+          <div class="ar-sec-head">
+            <h3 class="ar-sec-title">Barcha qoʻshiqlari <span class="ar-sec-cnt">${list.length}</span></h3>
             ${list.length > showAllLimit ? `<button type="button" class="btn-link" id="arShowAllBtn">Barchasini koʻrsatish</button>` : ''}
           </div>
           <div class="song-list" id="arAllSongsList">${list.slice(0, showAllLimit).map((t) => songRowHtml(t)).join('')}</div>
-        </div>
-      ` : ''}
-
-      ${hasAbout ? `
-        <div class="card-box ar-bio-card">
-          <div class="sec-head" style="margin-bottom:10px">
-            <div class="sec-h" style="margin:0">Ijrochi haqida</div>
-            ${bioParagraphs.length > 1 ? `<button type="button" class="btn-link" id="arBioToggle">Batafsil</button>` : ''}
-          </div>
-          ${aboutChips.length ? `<div class="chips" style="margin-bottom:12px">${aboutChips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : ''}
-          <div id="arBioParas">
-            ${bioParagraphs.slice(0, 1).map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('')}
-          </div>
-          ${knownHits.length ? `
-            <div class="ar-known-wrap">
-              <span class="ar-known-lbl">Mashhur xitlari:</span>
-              <div class="chips">${knownHits.map((k) => `<span class="chip">♪ ${esc(k)}</span>`).join('')}</div>
-            </div>
-          ` : ''}
-          ${ar.pictureSource ? `<div class="ar-pic-src">Rasm manbasi: ${esc(ar.pictureSource)}</div>` : ''}
         </div>
       ` : ''}
     `;
@@ -1549,15 +1561,13 @@ async function renderLibrary() {
     });
     $('#arBioToggle', root)?.addEventListener('click', (e) => {
       bioExpanded = !bioExpanded;
-      const box = $('#arBioParas', root);
-      const shown = bioExpanded ? bioParagraphs : bioParagraphs.slice(0, 1);
-      box.innerHTML = shown.map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('');
-      e.target.textContent = bioExpanded ? 'Yigʻish' : 'Batafsil';
+      const extra = $('#arBioExtra', root);
+      if (extra) extra.hidden = !bioExpanded;
+      e.target.textContent = bioExpanded ? 'Yigʻish ▴' : 'Batafsil ▾';
     });
     bindSongRows(root, list, ar.name);
 
     const songIds = list.map((t) => t.id);
-    // Fetch async Artist enrichments: monthly listeners, global plays, discography
     getRadioMonthly(ar.id, songIds).then((n) => {
       if (S.libPage !== p || n == null) return;
       const slot = $('#arMonthlySlot', root);
@@ -1573,9 +1583,9 @@ async function renderLibrary() {
       const drawPopular = () => {
         const shown = ranked.slice(0, popLimit);
         popSlot.innerHTML = `
-          <div class="card-box">
-            <div class="sec-head" style="margin-bottom:10px">
-              <div class="sec-h" style="margin:0">Mashhur</div>
+          <div class="ar-sec">
+            <div class="ar-sec-head">
+              <h3 class="ar-sec-title">Mashhur</h3>
               ${ranked.length > 5 ? `<button type="button" class="btn-link" id="arPopMore">${popLimit === 5 ? 'Yana 5 ta' : 'Yigʻish'}</button>` : ''}
             </div>
             <div class="song-list">${shown.map((t, i) => songRowHtml(t, { num: i + 1, plays: plays[t.id] || 0 })).join('')}</div>
@@ -1611,10 +1621,10 @@ async function renderLibrary() {
         const drawDisco = () => {
           const active = tabs.find((x) => x[0] === curTab) || tabs[0];
           dSlot.innerHTML = `
-            <div class="card-box">
-              <div class="sec-head" style="margin-bottom:12px">
-                <div class="sec-h" style="margin:0">Diskografiya</div>
-                <div class="set-tabs">${tabs.map(([k, lbl]) => `<button type="button" class="f-pill ${curTab === k ? 'is-on' : ''}" data-ds="${k}">${lbl}</button>`).join('')}</div>
+            <div class="ar-sec">
+              <div class="ar-sec-head">
+                <h3 class="ar-sec-title">Diskografiya</h3>
+                <div class="u-tabs" style="border-bottom:0">${tabs.map(([k, lbl]) => `<button type="button" class="u-tab ${curTab === k ? 'is-on' : ''}" data-ds="${k}">${lbl}</button>`).join('')}</div>
               </div>
               ${renderReleaseCards(active[2].slice(0, 12), ar.id)}
             </div>
@@ -2653,15 +2663,15 @@ function renderSettings() {
       <div class="set-block">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">01 / ILOVA RANGI</div>
-            <div class="set-t">Kawaii ekotizimi aksenti</div>
+            <div class="set-t">Ilova rangi</div>
+            <div class="set-d">Kawaii ekotizimi servislari rangi</div>
           </div>
         </div>
-        <div class="acc-strip">
+        <div class="color-row">
           ${ACCENT_THEMES.map((ac) => `
-            <button type="button" class="acc-sw ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}" style="--sw:${ac.hex}">
-              <span class="acc-sw-name">${ac.name}</span>
-              <span class="acc-sw-sub">${ac.sub}</span>
+            <button type="button" class="color-item ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}" style="--sw:${ac.hex}">
+              <span class="color-swatch"></span>
+              <span class="color-name">${ac.name}</span>
             </button>
           `).join('')}
         </div>
@@ -2670,33 +2680,43 @@ function renderSettings() {
       <div class="set-block">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">02 / RENDER USLUBI</div>
-            <div class="set-t">Fon tekstura va grafik rejimi</div>
+            <div class="set-t">Tasvir uslubi</div>
+            <div class="set-d">Orqa fon grafikasi va tekstura turi</div>
           </div>
         </div>
-        <div class="seg-cards">
-          ${[
-            ['ascii', 'ASCII Art', 'Rangli belgilar'],
-            ['dots', 'LED nuqta', 'Piksel toʻri'],
-            ['clean', 'Asl (HD)', 'Toza tasvir'],
-          ].map(([k, lbl, sub]) => `
-            <button type="button" class="seg-card ${S.renderStyle === k ? 'is-on' : ''}" data-rs="${k}">
-              <span class="seg-card-t">${lbl}</span>
-              <span class="seg-card-s">${sub}</span>
-            </button>
-          `).join('')}
+        <div class="style-grid">
+          <button type="button" class="style-tile ${S.renderStyle === 'ascii' ? 'is-on' : ''}" data-rs="ascii">
+            <div class="style-prev is-ascii" aria-hidden="true">
+              <span>@ # % * + : .</span>
+              <span>% * : . @ # %</span>
+              <span>+ : @ # % * .</span>
+            </div>
+            <div class="style-name">ASCII Art</div>
+            <div class="style-sub">Rangli belgilar</div>
+          </button>
+          <button type="button" class="style-tile ${S.renderStyle === 'dots' ? 'is-on' : ''}" data-rs="dots">
+            <div class="style-prev is-dots" aria-hidden="true"></div>
+            <div class="style-name">LED nuqta</div>
+            <div class="style-sub">Piksel toʻri</div>
+          </button>
+          <button type="button" class="style-tile ${S.renderStyle === 'clean' ? 'is-on' : ''}" data-rs="clean">
+            <div class="style-prev is-clean" aria-hidden="true"></div>
+            <div class="style-name">Asl (HD)</div>
+            <div class="style-sub">Toza tasvir</div>
+          </button>
         </div>
       </div>
 
       <div class="set-block is-last">
         <div class="set-inline">
           <div>
-            <div class="set-kicker">03 / YORQINLIK</div>
             <div class="set-t">Fon qoraytirish</div>
             <div class="set-d">Yorugʻ fonlarda matn oʻqilishini sozlash</div>
           </div>
           <div class="dim-ctl">
+            <svg class="dim-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2"/></svg>
             <input type="range" id="setDimRange" class="dim-slider" min="15" max="80" step="1" value="${S.scrimDim}">
+            <svg class="dim-ico" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             <span class="dim-val" id="setDimVal">${S.scrimDim}%</span>
           </div>
         </div>
@@ -2707,8 +2727,8 @@ function renderSettings() {
       <div class="set-block is-last">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">SAHNALAR GALEREYASI</div>
             <div class="set-t">Fon animatsiyalari va manzaralar</div>
+            <div class="set-d">Jonli piksel-art, vokaloidlar va anime</div>
           </div>
           <div class="u-tabs">
             ${[['all', 'Barchasi'], ['anim', 'Jonli'], ['anime', 'Anime'], ['japan', 'Yaponiya'], ['vocaloid', 'Vokaloid']].map(([k, lbl]) => `
@@ -2767,7 +2787,6 @@ function renderSettings() {
       <div class="set-block">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">01 / VAQT VA REJIM</div>
             <div class="set-t">Fon sahnasi va kun vaqti</div>
           </div>
         </div>
@@ -2784,7 +2803,6 @@ function renderSettings() {
       <div class="set-block is-last">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">02 / OB-HAVO</div>
             <div class="set-t">Ob-havo effekti</div>
           </div>
         </div>
@@ -2807,7 +2825,6 @@ function renderSettings() {
       <div class="set-block">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">01 / TAYMER</div>
             <div class="set-t">Uyqu taymeri</div>
           </div>
           <span class="set-meta-mono" id="sleepSub">${sleepText}</span>
@@ -2820,7 +2837,6 @@ function renderSettings() {
       <div class="set-block is-last">
         <div class="set-sec-head">
           <div>
-            <div class="set-kicker">02 / BOSHQARUV</div>
             <div class="set-t">Tezkor tugmalar</div>
           </div>
         </div>
