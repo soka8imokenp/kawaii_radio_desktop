@@ -121,6 +121,15 @@ body.is-overlay .scrim-base {
 .scrim-right {
   top: 0; bottom: 0; right: 0; width: 520px;
   background: linear-gradient(to left, rgba(5, 6, 10, 0.88) 0%, rgba(5, 6, 10, 0.62) 58%, transparent 100%);
+  transition: width .32s var(--ease), background .32s var(--ease), backdrop-filter .32s var(--ease), opacity .32s var(--ease);
+}
+body.is-pane-info .scrim-right {
+  width: clamp(460px, 42vw, 600px);
+  background: linear-gradient(to left, rgba(5, 6, 10, 0.94) 0%, rgba(5, 6, 10, 0.84) 68%, transparent 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, #000 72%, transparent 100%);
 }
 .scrim-bottom {
   left: 0; right: 0; bottom: 0; height: 270px;
@@ -524,8 +533,7 @@ body.is-karaoke .scrim-right { opacity: 0; }
 
 body.is-karaoke .hud-queue,
 body.is-karaoke .r-tabs,
-body.is-karaoke .lyr-tools,
-body.is-karaoke #btnKaraokeInline { display: none; }
+body.is-karaoke .lyr-tools { display: none; }
 
 body.is-karaoke #view-efir {
   flex-direction: column;
@@ -1190,16 +1198,16 @@ input[type="range"]:active::-webkit-slider-thumb {
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
-.info-desc { margin-top: 14px; font-size: 14px; line-height: 1.68; color: rgba(255, 255, 255, 0.88); user-select: text; }
+.info-desc { margin-top: 2px; font-size: 14px; line-height: 1.68; color: rgba(255, 255, 255, 0.94); user-select: text; }
 .info-det {
   margin-top: 12px;
-  padding: 11px 14px;
-  background: rgba(255, 255, 255, 0.045);
+  padding: 12px 14px;
+  background: rgba(12, 13, 19, 0.62);
   border-left: 2.5px solid var(--p);
   border-radius: 0 8px 8px 0;
 }
 .info-det h4 { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: #fff; }
-.info-det p { margin: 0; font-size: 13px; line-height: 1.6; color: rgba(255, 255, 255, 0.80); user-select: text; }
+.info-det p { margin: 0; font-size: 13px; line-height: 1.6; color: rgba(255, 255, 255, 0.86); user-select: text; }
 
 /* ───────────── Modern Kawaii Chat Widget */
 .chat-host { flex: 1; min-height: 0; display: flex; flex-direction: column; height: 100%; }
@@ -2031,11 +2039,11 @@ input[type="range"].dim-slider::-webkit-slider-thumb {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 192px 1fr;
-  gap: 28px;
-  align-items: start;
+  grid-template-columns: clamp(240px, 24vw, 300px) 1fr;
+  gap: 34px;
+  align-items: center;
 }
-.ar-stage-grid.is-album { grid-template-columns: 172px 1fr; }
+.ar-stage-grid.is-album { grid-template-columns: clamp(210px, 20vw, 250px) 1fr; }
 @media (max-width: 720px) {
   .ar-stage-grid, .ar-stage-grid.is-album { grid-template-columns: 1fr; }
 }

@@ -241,11 +241,16 @@ function toggleZen() {
 }
 $('#btnZen')?.addEventListener('click', toggleZen);
 
+function syncPaneInfoClass() {
+  document.body.classList.toggle('is-pane-info', S.view === 'efir' && S.rightPane === 'info' && !S.karaoke && !S.focus);
+}
+
 function toggleFocus(want) {
   const next = typeof want === 'boolean' ? want : !S.focus;
   if (next && S.karaoke) toggleKaraoke(false);
   S.focus = next;
   document.body.classList.toggle('is-focus', S.focus);
+  syncPaneInfoClass();
 }
 
 function toggleKaraoke(want) {
@@ -269,7 +274,7 @@ function toggleKaraoke(want) {
   S.karaoke = next;
   document.body.classList.toggle('is-karaoke', S.karaoke);
   $('#btnKaraoke')?.classList.toggle('is-on', S.karaoke);
-  $('#btnKaraokeInline')?.classList.toggle('is-on', S.karaoke);
+  syncPaneInfoClass();
   const lb = $('#langBtn');
   if (lb) {
     if (S.karaoke) {
@@ -288,7 +293,6 @@ function toggleKaraoke(want) {
 }
 
 $('#btnKaraoke')?.addEventListener('click', () => toggleKaraoke());
-$('#btnKaraokeInline')?.addEventListener('click', () => toggleKaraoke());
 $('#btnFocusExit')?.addEventListener('click', () => {
   if (S.focus) toggleFocus(false);
   if (S.karaoke) toggleKaraoke(false);
@@ -942,16 +946,8 @@ function updateLyricHighlight(posSec) {
 function renderInfo(t) {
   const pane = $('#infoPane');
   if (!t) { pane.innerHTML = '<div class="empty-msg">Tavsif yuklanmoqda…</div>'; return; }
-  const chips = [
-    t.category,
-    t.bpm ? `${Math.round(t.bpm)} BPM` : null,
-    t.energy ? `Energiya ${Math.round(t.energy)}%` : null,
-  ].filter(Boolean);
 
   let html = '';
-  if (chips.length) {
-    html += `<div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>`;
-  }
   const info = t.info || {};
   if (info.description) html += `<p class="info-desc">${esc(info.description)}</p>`;
   if (Array.isArray(info.details)) {
@@ -1306,6 +1302,7 @@ function switchView(view) {
   if (view === 'search') renderSearch();
   if (view === 'profile') renderProfile();
   if (view === 'settings') renderSettings();
+  syncPaneInfoClass();
   syncListening();
 }
 
@@ -1329,6 +1326,7 @@ $$('#rightTabs .r-tab').forEach((b) => {
     S.rightPane = b.dataset.pane;
     $$('#rightTabs .r-tab').forEach((t) => t.classList.toggle('is-on', t.dataset.pane === S.rightPane));
     $$('.r-pane').forEach((p) => p.classList.toggle('is-on', p.id === 'pane-' + S.rightPane));
+    syncPaneInfoClass();
     const chatWidget = $('#chatWidget');
     if (S.rightPane === 'chat' && S.view === 'efir') {
       chatWidget.hidden = false;
