@@ -43,6 +43,7 @@ const S = {
   customVideoUrl: '',
   sceneMode: store.get('sceneMode', 'live'),
   weatherOverride: store.get('weatherOverride', 'auto'),
+  renderStyle: store.get('renderStyle', 'ascii'),
   dotMatrix: store.get('dotMatrix', true),
   zen: false,
   focus: false,
@@ -162,7 +163,7 @@ function applyTheme() {
   else if (S.customSceneImg) window.KawaiiScene?.setCustomImage(S.customSceneImg);
   window.KawaiiScene?.setScene(S.sceneTheme);
   window.KawaiiScene?.setMode(S.sceneMode);
-  window.KawaiiScene?.setDotMatrix(S.dotMatrix);
+  window.KawaiiScene?.setRenderStyle(S.renderStyle);
   window.KawaiiScene?.setWeather(activeWeatherKind());
   if (S.view === 'settings') renderSettings();
 }
@@ -1883,8 +1884,15 @@ function renderSettings() {
         </div>
       </div>
       <div class="set-row">
-        <div><div class="set-t">Piksel-nuqta effekti</div><div class="set-d">Sahna ustida LED piksel toʻri</div></div>
-        <button type="button" class="switch ${S.dotMatrix ? 'is-on' : ''}" id="setDotMatrix"></button>
+        <div>
+          <div class="set-t">Render uslubi</div>
+          <div class="set-d">Rangli ASCII belgilar, LED piksel toʻri yoki asl HD sifat</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          ${[['ascii', 'ASCII Art'], ['dots', 'LED nuqta'], ['clean', 'Asl (HD)']].map(([k, lbl]) => `
+            <button type="button" class="f-pill ${S.renderStyle === k ? 'is-on' : ''}" data-rs="${k}">${lbl}</button>
+          `).join('')}
+        </div>
       </div>
       <div class="set-row">
         <div><div class="set-t">Qorongʻi mavzu</div><div class="set-d">Qora / oq interfeys</div></div>
@@ -2004,12 +2012,12 @@ function renderSettings() {
     applyTheme();
     renderSettings();
   }));
-  $('#setDotMatrix', root).addEventListener('click', () => {
-    S.dotMatrix = !S.dotMatrix;
-    store.set('dotMatrix', S.dotMatrix);
+  $$('[data-rs]', root).forEach((b) => b.addEventListener('click', () => {
+    S.renderStyle = b.dataset.rs;
+    store.set('renderStyle', S.renderStyle);
     applyTheme();
     renderSettings();
-  });
+  }));
   $('#setTheme', root).addEventListener('click', () => {
     S.theme = S.theme === 'dark' ? 'light' : 'dark';
     store.set('theme', S.theme);

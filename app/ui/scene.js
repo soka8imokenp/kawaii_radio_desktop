@@ -3,7 +3,7 @@
 
 window.KawaiiScene = (() => {
   const cv = document.getElementById('sceneCanvas');
-  if (!cv) return { setMode() {}, setTheme() {}, setDotMatrix() {}, setWeather() {}, setScene() {}, setCustomImage() {} };
+  if (!cv) return { setMode() {}, setTheme() {}, setDotMatrix() {}, setRenderStyle() {}, setWeather() {}, setScene() {}, setCustomImage() {}, setCustomVideo() {} };
 
   const gl = cv.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' })
     || cv.getContext('experimental-webgl', { alpha: false, antialias: false });
@@ -11,7 +11,7 @@ window.KawaiiScene = (() => {
   let mode = 'live'; // 'live' | 'auto' | 'sunset' | 'night' | 'day' | 'clouds' | 'off'
   let weather = 'clear'; // 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog'
   let sceneId = 'kamakura';
-  let dotMatrix = true;
+  let renderStyle = 'ascii'; // 'ascii' | 'dots' | 'clean'
   let dark = true;
   let t = 8;
   let lastDraw = 0;
@@ -47,7 +47,8 @@ window.KawaiiScene = (() => {
     return {
       setMode(m) { mode = m || 'live'; cv.style.display = (mode !== 'clouds' && mode !== 'off') ? 'block' : 'none'; drawFallback(); },
       setTheme(d) { dark = !!d; },
-      setDotMatrix(v) { dotMatrix = !!v; },
+      setDotMatrix(v) { renderStyle = v ? 'dots' : 'clean'; },
+      setRenderStyle(s) { renderStyle = s || 'ascii'; },
       setWeather(w) { weather = w || 'clear'; },
       setScene(s) { sceneId = s || 'kamakura'; },
       setCustomImage() {},
@@ -73,12 +74,13 @@ window.KawaiiScene = (() => {
     uniform sampler2D uTexNight;
     uniform sampler2D uTexDay;
     uniform sampler2D uTexSingle;
+    uniform sampler2D uTexAtlas;
     uniform vec2 uRes;
     uniform vec3 uWeights; // x=day, y=sunset, z=night
     uniform vec4 uWeather; // x=rain, y=snow, z=storm, w=fog
     uniform float uCloudy;
     uniform float uTime;
-    uniform float uDotMatrix;
+    uniform float uRenderMode; // 0=clean, 1=dots, 2=ascii
     uniform float uSceneId;
 
     float hash(vec2 p) {
@@ -135,6 +137,12 @@ window.KawaiiScene = (() => {
     }
 
     vec3 sampleScene(vec2 uv) {
+      // Subtle 2.2% camera breathing on static scenes
+      if (uSceneId < 0.5 || uSceneId > 9.5) {
+        float breath = 1.0 - 0.022 * (0.5 + 0.5 * sin(uTime * 0.38));
+        uv = (uv - 0.5) * breath + 0.5;
+      }
+
       vec3 col;
       if (uSceneId < 0.5) {
         // Gentle ocean shimmer on horizon band
@@ -186,6 +194,19 @@ window.KawaiiScene = (() => {
         }
       } else {
         vec2 suv = uv;
+        vec3 c0 = texture2D(uTexSingle, suv).rgb;
+
+        // Color-masked hair wave animation with face protection
+        if (uSceneId > 9.5 && uSceneId < 10.5) {
+          float hairMask = smoothstep(0.06, 0.24, c0.b - c0.r) * smoothstep(0.18, 0.50, c0.b);
+          float faceProt = smoothstep(0.15, 0.30, length((uv - vec2(0.50, 0.50)) * vec2(1.4, 1.0)));
+          suv.x += 0.0045 * sin(uTime * 1.9 - uv.y * 14.0) * hairMask * faceProt;
+        } else if (uSceneId > 10.5 && uSceneId < 11.5) {
+          float hairMask = smoothstep(0.14, 0.34, c0.r - c0.g) * smoothstep(0.24, 0.55, c0.r);
+          float faceProt = smoothstep(0.14, 0.28, length((uv - vec2(0.45, 0.44)) * vec2(1.4, 1.0)));
+          suv.x += 0.0045 * sin(uTime * 2.1 - uv.y * 15.0) * hairMask * faceProt;
+        }
+
         col = texture2D(uTexSingle, suv).rgb;
 
         // Gentle time-of-day grading
@@ -287,13 +308,59 @@ window.KawaiiScene = (() => {
         col = mix(col, fogCol, fogAmt);
       }
 
+      // Cinematic diagonal light sweep
+      float sweepPos = fract(uTime / 12.0) * 2.4 - 0.7;
+      float sweep = exp(-pow((uv.x * 0.65 + uv.y * 0.35) - sweepPos, 2.0) * 32.0);
+      col += col * sweep * 0.22;
+
       return col;
     }
 
     void main() {
       vec2 baseUv = coverUv(vUv, uRes, 16.0 / 9.0);
 
-      if (uDotMatrix > 0.5) {
+      if (uRenderMode > 1.5) {
+        // Real-time Color ASCII Art (Consolas glyph atlas + 2x2 supersampling + 20% colored backdrop)
+        float cw = max(7.0, floor(uRes.x / 162.0));
+        float ch = floor(cw * 1.25);
+        vec2 px = vUv * uRes;
+        vec2 cellIdx = floor(px / vec2(cw, ch));
+        vec2 cellUv = fract(px / vec2(cw, ch));
+
+        vec2 cellOrigin = cellIdx * vec2(cw, ch);
+        vec2 uv00 = coverUv((cellOrigin + vec2(0.25, 0.25) * vec2(cw, ch)) / uRes, uRes, 16.0 / 9.0);
+        vec2 uv10 = coverUv((cellOrigin + vec2(0.75, 0.25) * vec2(cw, ch)) / uRes, uRes, 16.0 / 9.0);
+        vec2 uv01 = coverUv((cellOrigin + vec2(0.25, 0.75) * vec2(cw, ch)) / uRes, uRes, 16.0 / 9.0);
+        vec2 uv11 = coverUv((cellOrigin + vec2(0.75, 0.75) * vec2(cw, ch)) / uRes, uRes, 16.0 / 9.0);
+        vec3 col = 0.25 * (sampleScene(uv00) + sampleScene(uv10) + sampleScene(uv01) + sampleScene(uv11));
+
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        float idx = floor(clamp(luma, 0.0, 0.999) * 18.0);
+        vec3 glyphTint = col * 1.28 + col * smoothstep(0.62, 1.0, luma) * 0.25;
+
+        // Zone-specific special characters: digital rain 0/1 in dark areas
+        if (luma < 0.13) {
+          float rainCol = hash(vec2(cellIdx.x, floor(cellIdx.y - uTime * 4.5)));
+          if (rainCol > 0.93) {
+            idx = 18.0 + step(0.5, fract(rainCol * 37.0));
+            glyphTint = mix(col * 1.4, vec3(0.30, 0.85, 0.95), 0.35);
+          }
+        }
+        // Musical notes ♪ ♫ on Miku / Teto scenes
+        if (uSceneId > 8.5 && uSceneId < 11.5 && luma > 0.25 && luma < 0.78) {
+          float noteH = hash(vec2(cellIdx.x, floor(cellIdx.y + uTime * 1.4)));
+          if (noteH > 0.988) {
+            idx = 20.0 + step(0.5, fract(noteH * 53.0));
+            glyphTint = mix(col * 1.45, vec3(1.0, 0.85, 0.95), 0.35);
+          }
+        }
+
+        vec2 aUv = vec2((idx + clamp(cellUv.x, 0.04, 0.96)) / 22.0, clamp(cellUv.y, 0.04, 0.96));
+        float mask = texture2D(uTexAtlas, aUv).r;
+        vec3 bgCol = col * 0.20;
+        vec3 finalCol = clamp(mix(bgCol, glyphTint, mask), 0.0, 1.0);
+        gl_FragColor = vec4(finalCol, 1.0);
+      } else if (uRenderMode > 0.5) {
         float pitch = max(4.0, floor(uRes.x / 225.0));
         vec2 px = vUv * uRes;
         vec2 cellIdx = floor(px / pitch);
@@ -360,9 +427,37 @@ window.KawaiiScene = (() => {
     return tex;
   }
 
+  function buildAsciiAtlas() {
+    const glyphs = Array.from(" .',:;~-=+*oxe%#&@01♪♫");
+    const cw = 16, ch = 20;
+    const ac = document.createElement('canvas');
+    ac.width = glyphs.length * cw;
+    ac.height = ch;
+    const cx = ac.getContext('2d');
+    cx.fillStyle = '#000';
+    cx.fillRect(0, 0, ac.width, ac.height);
+    cx.fillStyle = '#fff';
+    cx.font = '700 15px Consolas, "DM Mono", monospace';
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    for (let i = 0; i < glyphs.length; i++) {
+      cx.fillText(glyphs[i], i * cw + cw / 2, ch / 2 + 0.5);
+    }
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ac);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return tex;
+  }
+
   const texSunset = loadTex(0, 'assets/scene-sunset.webp');
   const texNight = loadTex(1, 'assets/scene-night.webp', 'assets/scene-sunset.webp');
   const texDay = loadTex(2, 'assets/scene-day.webp', 'assets/scene-sunset.webp');
+  const texAtlas = buildAsciiAtlas();
   const extraTex = {};
   const videoEls = {};
   const videoTex = {};
@@ -428,13 +523,14 @@ window.KawaiiScene = (() => {
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexNight'), 1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexDay'), 2);
   gl.uniform1i(gl.getUniformLocation(prog, 'uTexSingle'), 3);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uTexAtlas'), 4);
 
   const uRes = gl.getUniformLocation(prog, 'uRes');
   const uWeights = gl.getUniformLocation(prog, 'uWeights');
   const uWeather = gl.getUniformLocation(prog, 'uWeather');
   const uCloudy = gl.getUniformLocation(prog, 'uCloudy');
   const uTime = gl.getUniformLocation(prog, 'uTime');
-  const uDotMatrix = gl.getUniformLocation(prog, 'uDotMatrix');
+  const uRenderMode = gl.getUniformLocation(prog, 'uRenderMode');
   const uSceneId = gl.getUniformLocation(prog, 'uSceneId');
 
   const smoothstep = (e0, e1, x) => {
@@ -529,12 +625,15 @@ window.KawaiiScene = (() => {
       gl.bindTexture(gl.TEXTURE_2D, singleTex);
     }
 
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+
     gl.uniform2f(uRes, cv.width, cv.height);
     gl.uniform3f(uWeights, w[0], w[1], w[2]);
     gl.uniform4f(uWeather, wRain, wSnow, wStorm, wFog);
     gl.uniform1f(uCloudy, wCloudy);
     gl.uniform1f(uTime, t);
-    gl.uniform1f(uDotMatrix, dotMatrix ? 1.0 : 0.0);
+    gl.uniform1f(uRenderMode, renderStyle === 'ascii' ? 2.0 : renderStyle === 'dots' ? 1.0 : 0.0);
     gl.uniform1f(uSceneId, SCENE_NUM[sceneId] || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -558,7 +657,11 @@ window.KawaiiScene = (() => {
     },
     setTheme(d) { dark = !!d; },
     setDotMatrix(v) {
-      dotMatrix = !!v;
+      renderStyle = v ? 'dots' : 'clean';
+      if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
+    },
+    setRenderStyle(s) {
+      renderStyle = s || 'ascii';
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);
     },
     setWeather(kind) {
