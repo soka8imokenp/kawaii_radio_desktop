@@ -270,6 +270,17 @@ function toggleKaraoke(want) {
   document.body.classList.toggle('is-karaoke', S.karaoke);
   $('#btnKaraoke')?.classList.toggle('is-on', S.karaoke);
   $('#btnKaraokeInline')?.classList.toggle('is-on', S.karaoke);
+  const lb = $('#langBtn');
+  if (lb) {
+    if (S.karaoke) {
+      const vw = $('#volWrap');
+      const bm = $('#btnMute');
+      if (vw && bm) vw.insertBefore(lb, bm);
+    } else {
+      const tools = $('.lyr-tools');
+      if (tools) tools.prepend(lb);
+    }
+  }
   lyrManualUntil = 0;
   const syncBtn = $('#btnLyrSync');
   if (syncBtn) syncBtn.hidden = true;
@@ -370,6 +381,7 @@ if (volMeter) {
   volMeter.addEventListener('pointercancel', endVol);
 }
 $('#volWrap')?.addEventListener('wheel', (e) => {
+  if (e.target.closest('#langBtn')) return;
   e.preventDefault();
   setVolume(S.volume + (e.deltaY < 0 ? 0.05 : -0.05));
 }, { passive: false });
