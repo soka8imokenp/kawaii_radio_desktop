@@ -2593,102 +2593,79 @@ async function renderProfile(skipFetch = false) {
   const rankPct = r?.next_xp ? Math.min(100, Math.round(((r.season_xp || 0) / r.next_xp) * 100)) : 0;
 
   root.innerHTML = `
-    <div class="pg-head">
-      <div>
-        <h2 class="pg-title">Profil</h2>
+    <div class="pr-hero">
+      ${bannerUrl ? `<div class="pr-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="pr-banner is-empty" style="--ac:${esc(accentCol)}"></div>`}
+      <div class="pr-id-row">
+        <div class="pr-av" style="${avatarSrc ? `background-image:url('${esc(avatarSrc)}')` : ''}">${avatarSrc ? '' : (displayName[0] || 'K').toUpperCase()}</div>
+        <div class="pr-id-col">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h2 class="pr-name">${esc(displayName)}</h2>
+            ${pub?.is_admin ? '<span class="prof-badge is-adm">ADMIN</span>' : ''}
+            ${(hasKp() || kpUntil) ? `<span class="prof-badge is-kp">KAWAII PASS${kpUntil ? ' · ' + kpUntil + ' gacha' : ''}</span>` : ''}
+          </div>
+          <div class="pr-meta">
+            ${a ? '@' + esc(a.username || '') + (joinedAt ? ` · Aʼzo: ${joinedAt}` : '') : 'Kawaii ID orqali kiring — sevimlilar va pleylistlar hamma qurilmada saqlanadi'}
+          </div>
+          ${pubAcc.mood ? `<div class="pr-mood">«${esc(pubAcc.mood)}»</div>` : ''}
+          ${pubAcc.bio ? `<div class="pr-bio">${esc(pubAcc.bio)}</div>` : ''}
+        </div>
+        <div class="pr-actions">
+          ${a?.username ? `<button type="button" class="btn-ghost" id="btnOpenKid">Kawaii ID ↗</button>` : ''}
+          ${a ? `<button type="button" class="btn-ghost" id="btnLogout">Chiqish</button>` : `<button type="button" class="btn-primary" id="btnLogin">Kawaii ID · Kirish</button>`}
+        </div>
       </div>
     </div>
 
-    <div class="card-box prof-card">
-      ${bannerUrl ? `<div class="prof-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="prof-banner is-empty" style="--ac:${esc(accentCol)}"></div>`}
-      <div class="prof-body">
-        <div class="prof-hero">
-          <div class="prof-av" style="${avatarSrc ? `background-image:url('${esc(avatarSrc)}')` : ''}">${avatarSrc ? '' : (displayName[0] || 'K').toUpperCase()}</div>
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span style="font-family:var(--display);font-size:20px;font-weight:600">${esc(displayName)}</span>
-              ${pub?.is_admin ? '<span class="prof-badge is-adm">ADMIN</span>' : ''}
-              ${(hasKp() || kpUntil) ? `<span class="prof-badge is-kp">KAWAII PASS${kpUntil ? ' · ' + kpUntil + ' gacha' : ''}</span>` : ''}
-            </div>
-            <div style="font-size:12.5px;color:var(--fg-50);margin-top:3px">
-              ${a ? '@' + esc(a.username || '') + (joinedAt ? ` · Aʼzo: ${joinedAt}` : '') : 'Kawaii ID orqali kiring — sevimlilar va pleylistlar hamma qurilmada saqlanadi'}
-            </div>
-            ${pubAcc.mood ? `<div class="prof-mood">${esc(pubAcc.mood)}</div>` : ''}
-            ${pubAcc.bio ? `<div class="prof-bio">${esc(pubAcc.bio)}</div>` : ''}
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            ${a?.username ? `<button type="button" class="btn-ghost" id="btnOpenKid">Kawaii ID ↗</button>` : ''}
-            ${a ? `<button type="button" class="btn-ghost" id="btnLogout">Chiqish</button>` : `<button type="button" class="btn-primary" id="btnLogin">Kawaii ID · Kirish</button>`}
-          </div>
-        </div>
-
-        <div class="stats-grid">
-          <div class="stat-card"><div class="stat-v">${fmtDurLong(listenedSec)}</div><div class="stat-k">Tinglangan vaqt</div></div>
-          <div class="stat-card"><div class="stat-v">${songs}</div><div class="stat-k">Qoʻshiqlar</div></div>
-          <button type="button" class="stat-card is-click" id="profFavBtn"><div class="stat-v">${S.liked.size}</div><div class="stat-k">Sevimlilar ›</div></button>
-          <button type="button" class="stat-card is-click" id="profPlBtn"><div class="stat-v">${S.playlists.length}</div><div class="stat-k">Pleylistlar ›</div></button>
-        </div>
-
-        ${cur?.track ? `
-          <div class="prof-now" id="profNowCard">
-            <img class="song-cov" src="${absUrl(cur.track.coverArt)}" alt="" style="width:42px;height:42px">
-            <div class="song-info">
-              <div class="prof-now-tag">${S.mode === 'pick' ? 'TANLOV' : (STATIONS.find((x) => x.id === S.station)?.name || 'EFIR')} · ${S.playing ? 'HOZIR IJRODA' : 'PAUZA'}</div>
-              <div class="song-t">${esc(cur.track.title)}</div>
-              <div class="song-a">${esc(cur.track.artist)}</div>
-            </div>
-            <span class="btn-ghost" style="font-size:11.5px;padding:6px 10px">Efirga ›</span>
-          </div>
-        ` : ''}
-      </div>
+    <div class="pr-kpi-strip">
+      <div class="pr-kpi"><div class="pr-kpi-v">${fmtDurLong(listenedSec)}</div><div class="pr-kpi-k">Tinglangan vaqt</div></div>
+      <div class="pr-kpi"><div class="pr-kpi-v">${songs}</div><div class="pr-kpi-k">Qoʻshiqlar</div></div>
+      <button type="button" class="pr-kpi is-click" id="profFavBtn"><div class="pr-kpi-v">${S.liked.size}</div><div class="pr-kpi-k">Sevimlilar ›</div></button>
+      <button type="button" class="pr-kpi is-click" id="profPlBtn"><div class="pr-kpi-v">${S.playlists.length}</div><div class="pr-kpi-k">Pleylistlar ›</div></button>
     </div>
 
     ${a ? `
-    <div class="prof-grid-2">
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Daraja va Tajriba (XP)</div>
+    <div class="pr-sec pr-cols-2">
+      <div class="pr-col">
+        <div class="pr-head-line">
+          <span class="pr-sec-t">Daraja va Tajriba</span>
+          <span class="pr-mono-val">${pub ? `${xpInto} / ${xpNeed} XP` : '…'}</span>
+        </div>
         ${pub ? `
-          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px">
-            <span style="font-family:var(--display);font-size:22px;font-weight:700;color:var(--p)">LEVEL ${pub.level || 1}</span>
-            <span style="font-family:var(--mono);font-size:12px;color:var(--fg-50)">${xpInto} / ${xpNeed} XP</span>
+          <div class="pr-big-val">LEVEL ${pub.level || 1}</div>
+          <div class="pr-bar"><div class="pr-bar-fill" style="width:${xpPct}%"></div></div>
+          <div class="pr-meta-line">
+            Umumiy: <b>${pub.xp_total ?? 0} XP</b> · Honor LVL ${pub.honor_level ?? 1} (${esc(pub.honor_name || 'STANDARD')}) · Seriya: <b>${pub.streak_days ?? 0} kun</b> (rekord: ${pub.best_streak ?? 0})
           </div>
-          <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div>
-          <div class="prof-kv">
-            <span>Umumiy XP</span><b>${pub.xp_total ?? 0} XP</b>
-            <span>Honor darajasi</span><b>LVL ${pub.honor_level ?? 1} · ${esc(pub.honor_name || 'STANDARD')}</b>
-            <span>Faollik seriyasi</span><b>${pub.streak_days ?? 0} kun (rekord: ${pub.best_streak ?? 0})</b>
-          </div>
-        ` : `<div style="font-size:12.5px;color:var(--fg-50)">Kawaii ID maʼlumotlari yuklanmoqda…</div>`}
+        ` : `<div class="pr-meta-line">Kawaii ID maʼlumotlari yuklanmoqda…</div>`}
       </div>
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Mavsumiy Reyting</div>
+
+      <div class="pr-col">
+        <div class="pr-head-line">
+          <span class="pr-sec-t">Mavsumiy Reyting</span>
+          <span class="pr-mono-val">${r?.next_xp ? `${r.season_xp ?? 0} / ${r.next_xp} XP` : ''}</span>
+        </div>
         ${r ? `
-          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px">
-            <span style="font-family:var(--display);font-size:18px;font-weight:700">${esc(r.display_label || r.display_rank || r.label || '')}</span>
-            <span style="font-family:var(--mono);font-size:12px;color:var(--p)">${esc(r.label || '')}</span>
+          <div class="pr-big-row">
+            <span class="pr-big-val is-white">${esc(r.display_label || r.display_rank || r.label || '')}</span>
+            <span class="pr-rank-tag">${esc(r.label || '')}</span>
           </div>
-          ${r.next_xp ? `
-            <div class="xp-bar"><div class="xp-fill" style="width:${rankPct}%"></div></div>
-            <div style="font-family:var(--mono);font-size:11px;color:var(--fg-50);margin-top:6px">Keyingi daraja (${esc(r.next_label || '')}): ${r.season_xp ?? 0} / ${r.next_xp} XP</div>
-          ` : ''}
-          <div class="prof-kv" style="margin-top:12px">
-            <span>Mavsum</span><b>#${r.season_id ?? 1}</b>
-            <span>Honor ball</span><b>${pub.honor_points ?? 0}</b>
-            <span>Holat</span><b>${pub.online ? 'Onlayn' : 'Desktop ilova'}</b>
+          ${r.next_xp ? `<div class="pr-bar"><div class="pr-bar-fill" style="width:${rankPct}%"></div></div>` : ''}
+          <div class="pr-meta-line">
+            Mavsum <b>#${r.season_id ?? 1}</b> · Honor ball: <b>${pub.honor_points ?? 0}</b>${r.next_label ? ` · Keyingi: <b>${esc(r.next_label)}</b>` : ''}
           </div>
-        ` : `<div style="font-size:12.5px;color:var(--fg-50)">Reyting maʼlumotlari yuklanmoqda…</div>`}
+        ` : `<div class="pr-meta-line">Reyting maʼlumotlari yuklanmoqda…</div>`}
       </div>
     </div>` : ''}
 
-    <div class="prof-grid-2">
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Eng koʻp tinglanganlar</div>
+    <div class="pr-sec pr-cols-2 ${recentTracks.length ? '' : 'is-last'}">
+      <div class="pr-col">
+        <div class="pr-head-line"><span class="pr-sec-t">Eng koʻp tinglanganlar</span></div>
         ${topTracks.length ? `
           <div class="prof-top-list">
             ${topTracks.map((x, idx) => `
               <div class="prof-top-row" data-tid="${esc(x.tr.id)}">
                 <span class="prof-top-idx">${idx + 1}</span>
-                <img class="song-cov" src="${absUrl(x.tr.coverArt)}" alt="" style="width:36px;height:36px">
+                <img class="song-cov" src="${absUrl(x.tr.coverArt)}" alt="" style="width:38px;height:38px">
                 <div class="song-info">
                   <div class="song-t">${esc(x.tr.title)}</div>
                   <div class="song-a">${esc(x.tr.artist)}</div>
@@ -2697,35 +2674,37 @@ async function renderProfile(skipFetch = false) {
               </div>
             `).join('')}
           </div>
-        ` : `<div style="font-size:12.5px;color:var(--fg-50)">Hozircha tinglangan qoʻshiqlar yoʻq</div>`}
+        ` : `<div class="pr-meta-line">Hozircha tinglangan qoʻshiqlar yoʻq</div>`}
       </div>
 
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Stansiyalar boʻyicha</div>
+      <div class="pr-col">
+        <div class="pr-head-line"><span class="pr-sec-t">Stansiyalar boʻyicha</span></div>
         <div class="st-bars">
           ${[['jpop', 'J-POP FM'], ['ost', 'OST FM'], ['riot', 'RIOT FM']].map(([k, lbl]) => {
             const pct = Math.round((stCounts[k] / stTotal) * 100);
             return `
               <div class="st-bar-row">
-                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px">
                   <span style="font-weight:700">${lbl}</span>
-                  <span style="font-family:var(--mono);color:var(--fg-50)">${pct}%</span>
+                  <span style="font-family:var(--mono);font-size:11px;color:var(--fg-50)">${pct}%</span>
                 </div>
-                <div class="st-bar-track"><div class="st-bar-fill" style="width:${pct}%"></div></div>
+                <div class="pr-bar"><div class="pr-bar-fill" style="width:${pct}%"></div></div>
               </div>`;
           }).join('')}
         </div>
 
         ${topArtists.length ? `
-          <div class="sec-h" style="margin:18px 0 10px">Sevimli ijrochilar</div>
-          <div class="prof-ar-grid">
+          <div class="pr-head-line" style="margin-top:24px"><span class="pr-sec-t">Sevimli ijrochilar</span></div>
+          <div class="pr-ar-row">
             ${topArtists.map(({ name, cnt, ar }) => {
-              const pic = ar ? absUrl(ar.picture || ar.photo || ar.image) : '';
+              const pic = ar ? absUrl(ar.picture || ar.thumb || ar.photo || ar.image) : '';
               return `
-              <button type="button" class="prof-ar-chip" ${ar ? `data-ar="${esc(ar.id)}"` : ''}>
-                <div class="prof-ar-pic" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((name[0] || 'K').toUpperCase())}</div>
-                <span class="prof-ar-name">${esc(name)}</span>
-                <span class="prof-ar-cnt">${cnt}×</span>
+              <button type="button" class="pr-ar-item" ${ar ? `data-ar="${esc(ar.id)}"` : ''}>
+                <div class="pr-ar-pic" style="${pic ? `background-image:url('${pic}')` : ''}">
+                  ${pic ? '' : esc((name[0] || 'K').toUpperCase())}
+                  <span class="pr-ar-cnt">${cnt}×</span>
+                </div>
+                <span class="pr-ar-name">${esc(name)}</span>
               </button>`;
             }).join('')}
           </div>
@@ -2734,12 +2713,12 @@ async function renderProfile(skipFetch = false) {
     </div>
 
     ${recentTracks.length ? `
-      <div class="card-box">
-        <div class="sec-h" style="margin-top:0">Soʻnggi tinglanganlar</div>
-        <div class="prof-rec-grid">
+      <div class="pr-sec is-last">
+        <div class="pr-head-line"><span class="pr-sec-t">Soʻnggi tinglanganlar</span></div>
+        <div class="pr-rec-grid">
           ${recentTracks.map((x) => `
-            <div class="prof-top-row prof-rec-row" data-rec="${esc(x.tr.id)}">
-              <img class="song-cov" src="${absUrl(x.tr.coverArt)}" alt="" style="width:36px;height:36px">
+            <div class="prof-top-row" data-rec="${esc(x.tr.id)}">
+              <img class="song-cov" src="${absUrl(x.tr.coverArt)}" alt="" style="width:38px;height:38px">
               <div class="song-info">
                 <div class="song-t">${esc(x.tr.title)}</div>
                 <div class="song-a">${esc(x.tr.artist)}</div>
