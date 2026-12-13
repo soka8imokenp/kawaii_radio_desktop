@@ -2655,107 +2655,120 @@ function renderSettings() {
   let bodyHtml = '';
   if (S.settingsTab === 'look') {
     bodyHtml = `
-      <div class="card-box">
-        <div class="set-head">
+      <div class="set-block">
+        <div class="set-sec-head">
           <div>
-            <div class="set-t">Ilova rangi (Kawaii Ecosystem)</div>
-            <div class="set-d">Kawaii ekotizimidagi servislar rangini tanlang</div>
+            <div class="set-kicker">01 / ILOVA RANGI</div>
+            <div class="set-t">Kawaii ekotizimi aksenti</div>
           </div>
         </div>
-        <div class="accent-grid">
+        <div class="acc-strip">
           ${ACCENT_THEMES.map((ac) => `
-            <button type="button" class="accent-card ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}">
-              <span class="accent-dot" style="background:${ac.hex};box-shadow:0 0 12px ${ac.hex}88"></span>
-              <div style="min-width:0">
-                <div class="accent-name">${ac.name}</div>
-                <div class="accent-sub">${ac.sub}</div>
-              </div>
+            <button type="button" class="acc-sw ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}" style="--sw:${ac.hex}">
+              <span class="acc-sw-name">${ac.name}</span>
+              <span class="acc-sw-sub">${ac.sub}</span>
             </button>
           `).join('')}
         </div>
       </div>
 
-      <div class="card-box">
-        <div class="set-row" style="padding-top:0">
+      <div class="set-block">
+        <div class="set-sec-head">
           <div>
-            <div class="set-t">Render uslubi</div>
-            <div class="set-d">Rangli ASCII belgilar, LED piksel toʻri yoki asl HD sifat</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-            ${[['ascii', 'ASCII Art'], ['dots', 'LED nuqta'], ['clean', 'Asl (HD)']].map(([k, lbl]) => `
-              <button type="button" class="f-pill ${S.renderStyle === k ? 'is-on' : ''}" data-rs="${k}">${lbl}</button>
-            `).join('')}
+            <div class="set-kicker">02 / RENDER USLUBI</div>
+            <div class="set-t">Fon tekstura va grafik rejimi</div>
           </div>
         </div>
-        <div class="set-row">
+        <div class="seg-cards">
+          ${[
+            ['ascii', 'ASCII Art', 'Rangli belgilar'],
+            ['dots', 'LED nuqta', 'Piksel toʻri'],
+            ['clean', 'Asl (HD)', 'Toza tasvir'],
+          ].map(([k, lbl, sub]) => `
+            <button type="button" class="seg-card ${S.renderStyle === k ? 'is-on' : ''}" data-rs="${k}">
+              <span class="seg-card-t">${lbl}</span>
+              <span class="seg-card-s">${sub}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="set-block is-last">
+        <div class="set-inline">
           <div>
+            <div class="set-kicker">03 / YORQINLIK</div>
             <div class="set-t">Fon qoraytirish</div>
-            <div class="set-d">Yorugʻ fonlarda matn oʻqilishini yaxshilash</div>
+            <div class="set-d">Yorugʻ fonlarda matn oʻqilishini sozlash</div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px">
+          <div class="dim-ctl">
             <input type="range" id="setDimRange" class="dim-slider" min="15" max="80" step="1" value="${S.scrimDim}">
-            <span class="mono-time" id="setDimVal" style="width:36px;text-align:right">${S.scrimDim}%</span>
+            <span class="dim-val" id="setDimVal">${S.scrimDim}%</span>
           </div>
         </div>
       </div>
     `;
   } else if (S.settingsTab === 'scenes') {
     bodyHtml = `
-      <div class="card-box">
-        <div class="scene-block" style="border-bottom:0;padding-bottom:0">
-          <div class="set-head">
-            <div>
-              <div class="set-t">Sahna mavzusi</div>
-              <div class="set-d">Jonli piksel-art animatsiyalar, vokaloidlar va anime manzaralari</div>
-            </div>
-            <div class="set-tabs">
-              ${[['all', 'Barchasi'], ['anim', 'Jonli (ANIM)'], ['anime', 'Anime'], ['japan', 'Yaponiya'], ['vocaloid', 'Vokaloid & J-Pop']].map(([k, lbl]) => `
-                <button type="button" class="f-pill ${S.sceneFilter === k ? 'is-on' : ''}" data-sf="${k}">${lbl}</button>
-              `).join('')}
-            </div>
+      <div class="set-block is-last">
+        <div class="set-sec-head">
+          <div>
+            <div class="set-kicker">SAHNALAR GALEREYASI</div>
+            <div class="set-t">Fon animatsiyalari va manzaralar</div>
           </div>
-          <div class="scene-grid">
-            ${shownScenes.map(([id, name, sub, thumb, isAnim]) => `
-              <button type="button" class="scene-card ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
-                <div class="scene-thumb" style="background-image:url('${thumb}')">${isAnim ? '<span class="scene-badge">ANIM</span>' : ''}</div>
-                <div class="scene-name">${name}</div>
-                <div class="scene-sub">${sub}</div>
-              </button>
+          <div class="u-tabs">
+            ${[['all', 'Barchasi'], ['anim', 'Jonli'], ['anime', 'Anime'], ['japan', 'Yaponiya'], ['vocaloid', 'Vokaloid']].map(([k, lbl]) => `
+              <button type="button" class="u-tab ${S.sceneFilter === k ? 'is-on' : ''}" data-sf="${k}">${lbl}</button>
             `).join('')}
-            <button type="button" class="scene-card ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
-              ${S.customVideoUrl
-                ? `<div class="scene-thumb is-add"><span class="scene-badge">VIDEO</span>▶</div>`
-                : S.customSceneImg
-                  ? `<div class="scene-thumb" style="background-image:url('${S.customSceneImg}')"></div>`
-                  : `<div class="scene-thumb is-add">+</div>`}
-              <div class="scene-name">Oʻz rasmingiz / video</div>
-              <div class="scene-sub">${S.customVideoUrl ? 'Video faqat shu seansda' : (S.customSceneImg ? 'Boshqa fayl yuklash' : 'Rasm yoki MP4/WebM')}</div>
-            </button>
           </div>
-          <input type="file" id="inpCustomScene" accept="image/*,video/mp4,video/webm" hidden>
         </div>
+        <div class="sc-gallery">
+          ${shownScenes.map(([id, name, sub, thumb, isAnim]) => `
+            <button type="button" class="sc-tile ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
+              <div class="sc-img" style="background-image:url('${thumb}')">
+                ${isAnim ? '<span class="sc-tag">ANIM</span>' : ''}
+              </div>
+              <div class="sc-name">${name}</div>
+              <div class="sc-sub">${sub}</div>
+            </button>
+          `).join('')}
+          <button type="button" class="sc-tile ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
+            ${S.customVideoUrl
+              ? `<div class="sc-img is-add"><span class="sc-tag">VIDEO</span>▶</div>`
+              : S.customSceneImg
+                ? `<div class="sc-img" style="background-image:url('${S.customSceneImg}')"></div>`
+                : `<div class="sc-img is-add">+</div>`}
+            <div class="sc-name">Oʻz rasmingiz / video</div>
+            <div class="sc-sub">${S.customVideoUrl ? 'Video faqat shu seansda' : (S.customSceneImg ? 'Boshqa fayl yuklash' : 'Rasm yoki MP4/WebM')}</div>
+          </button>
+        </div>
+        <input type="file" id="inpCustomScene" accept="image/*,video/mp4,video/webm" hidden>
       </div>
     `;
   } else if (S.settingsTab === 'atmo') {
     bodyHtml = `
-      <div class="card-box">
-        <div class="set-row" style="padding-top:0">
+      <div class="set-block">
+        <div class="set-sec-head">
           <div>
-            <div class="set-t">Fon sahnasi va vaqt</div>
-            <div class="set-d" id="setWeatherBadge">${esc(wBadge)}</div>
+            <div class="set-kicker">01 / VAQT VA REJIM</div>
+            <div class="set-t">Fon sahnasi va kun vaqti</div>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
-            ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
-          </div>
+          <span class="set-meta-mono">${esc(wBadge)}</span>
         </div>
-        <div class="set-row">
+        <div class="opt-grid">
+          ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="opt-btn ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="set-block is-last">
+        <div class="set-sec-head">
           <div>
+            <div class="set-kicker">02 / OB-HAVO</div>
             <div class="set-t">Ob-havo effekti</div>
-            <div class="set-d">Avtomatik joylashuv boʻyicha yoki qoʻlda tanlang</div>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:440px">
-            ${WEATHER_MODES.map(([k, lbl]) => `<button type="button" class="f-pill ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`).join('')}
-          </div>
+          <span class="set-meta-mono">Avto yoki qoʻlda</span>
+        </div>
+        <div class="opt-grid">
+          ${WEATHER_MODES.map(([k, lbl]) => `<button type="button" class="opt-btn ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`).join('')}
         </div>
       </div>
     `;
@@ -2765,47 +2778,62 @@ function renderSettings() {
       ? `${Math.floor(remMs / 60000)} daq ${String(Math.floor((remMs % 60000) / 1000)).padStart(2, '0')} son qoldi`
       : 'Oʻchirilgan';
     bodyHtml = `
-      <div class="card-box">
-        <div class="set-row" style="padding-top:0">
-          <div><div class="set-t">Uyqu taymeri</div><div class="set-d" id="sleepSub">${sleepText}</div></div>
-          <div style="display:flex;gap:6px">
-            ${[0, 15, 30, 60].map((m) => `<button type="button" class="f-pill ${(S.sleepUntil ? activeSleepMin === m : m === 0) ? 'is-on' : ''}" data-sleep="${m}">${m === 0 ? "O'chirish" : m + ' daq'}</button>`).join('')}
+      <div class="set-block">
+        <div class="set-sec-head">
+          <div>
+            <div class="set-kicker">01 / TAYMER</div>
+            <div class="set-t">Uyqu taymeri</div>
           </div>
+          <span class="set-meta-mono" id="sleepSub">${sleepText}</span>
         </div>
-        <div class="sec-h" style="margin:14px 0 10px">Tezkor tugmalar</div>
-        <div class="hk-grid">
-          <div class="hk-item"><span>Ijro / Pauza</span><span class="chip">Space</span></div>
-          <div class="hk-item"><span>Stansiyalar</span><span class="chip">1 · 2 · 3</span></div>
-          <div class="hk-item"><span>Aralash / Takrorlash</span><span class="chip">S · R</span></div>
-          <div class="hk-item"><span>Ovoz / Oʻchirish</span><span class="chip">↑ · ↓ · M</span></div>
-          <div class="hk-item"><span>Zen / Sevimli / Qidiruv</span><span class="chip">Z · L · Ctrl+K</span></div>
-          <div class="hk-item"><span>Toʻliq ekran / Yopish</span><span class="chip">F11 · Esc</span></div>
+        <div class="seg-row">
+          ${[0, 15, 30, 60].map((m) => `<button type="button" class="seg-btn ${(S.sleepUntil ? activeSleepMin === m : m === 0) ? 'is-on' : ''}" data-sleep="${m}">${m === 0 ? "O'chirish" : m + ' daq'}</button>`).join('')}
         </div>
       </div>
-      <div class="card-box">
-        <div class="set-row" style="padding:0">
+
+      <div class="set-block is-last">
+        <div class="set-sec-head">
           <div>
-            <div class="set-t">Kawaii Radio Desktop</div>
-            <div class="set-d">Versiya ${VERSION} · Test tarmogʻi (redesign-v2)</div>
+            <div class="set-kicker">02 / BOSHQARUV</div>
+            <div class="set-t">Tezkor tugmalar</div>
           </div>
-          <span class="chip">${kid.acc ? 'Kawaii ID ulangan' : 'Mehmon rejimi'}</span>
+        </div>
+        <div class="hk-table">
+          <div class="hk-row"><span>Ijro / Pauza</span><span class="hk-keys"><kbd>Space</kbd></span></div>
+          <div class="hk-row"><span>Stansiyalar</span><span class="hk-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span></div>
+          <div class="hk-row"><span>Aralash / Takrorlash</span><span class="hk-keys"><kbd>S</kbd><kbd>R</kbd></span></div>
+          <div class="hk-row"><span>Ovoz balandligi</span><span class="hk-keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>M</kbd></span></div>
+          <div class="hk-row"><span>Zen / Sevimli</span><span class="hk-keys"><kbd>Z</kbd><kbd>L</kbd></span></div>
+          <div class="hk-row"><span>Qidiruv</span><span class="hk-keys"><kbd>Ctrl</kbd><kbd>K</kbd></span></div>
+          <div class="hk-row"><span>Toʻliq ekran</span><span class="hk-keys"><kbd>F11</kbd></span></div>
+          <div class="hk-row"><span>Yopish / Chiqish</span><span class="hk-keys"><kbd>Esc</kbd></span></div>
         </div>
       </div>
     `;
   }
 
   root.innerHTML = `
-    <div class="pg-head">
-      <div>
-        <h2 class="pg-title">Sozlamalar</h2>
-      </div>
+    <div class="set-shell">
+      <aside class="set-rail">
+        <div class="set-rail-top">
+          <div class="set-rail-title">Sozlamalar</div>
+          <nav class="set-rail-nav">
+            ${[['01', 'look', 'Koʻrinish'], ['02', 'scenes', 'Sahnalar'], ['03', 'atmo', 'Atmosfera'], ['04', 'system', 'Tizim']].map(([num, k, lbl]) => `
+              <button type="button" class="set-rail-btn ${S.settingsTab === k ? 'is-on' : ''}" data-stab="${k}">
+                <span class="set-rail-num">${num}</span>
+                <span>${lbl}</span>
+              </button>
+            `).join('')}
+          </nav>
+        </div>
+        <div class="set-rail-foot">
+          <div>KR-01 · v${VERSION}</div>
+          <div id="setWeatherBadge">${esc(wBadge)}</div>
+          <div>${kid.acc ? 'KAWAII ID · FAOL' : 'MEHMON REJIMI'}</div>
+        </div>
+      </aside>
+      <div class="set-main">${bodyHtml}</div>
     </div>
-    <div class="set-nav">
-      ${[['look', 'Koʻrinish'], ['scenes', 'Sahnalar'], ['atmo', 'Atmosfera'], ['system', 'Audio & Tizim']].map(([k, lbl]) => `
-        <button type="button" class="set-nav-btn ${S.settingsTab === k ? 'is-on' : ''}" data-stab="${k}">${lbl}</button>
-      `).join('')}
-    </div>
-    ${bodyHtml}
   `;
 
   $$('[data-stab]', root).forEach((b) => b.addEventListener('click', () => {
