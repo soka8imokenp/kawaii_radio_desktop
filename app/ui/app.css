@@ -185,7 +185,6 @@ body.is-pane-info .scrim-right {
   color: var(--p);
   fill: currentColor;
   stroke: none;
-  filter: drop-shadow(0 0 6px rgba(var(--p-rgb), 0.42));
   flex-shrink: 0;
 }
 .tb-logo path {
