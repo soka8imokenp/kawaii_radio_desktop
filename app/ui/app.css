@@ -105,7 +105,7 @@ svg {
 .scrim-base {
   inset: 0;
   background: rgba(5, 6, 10, var(--scrim-dim, 0.42));
-  transition: background-color .32s var(--ease);
+  transition: background .35s var(--ease), backdrop-filter .35s var(--ease);
 }
 body.is-overlay .scrim-base {
   background: rgba(5, 6, 10, var(--scrim-dim-ov, 0.72));
@@ -495,7 +495,9 @@ body.is-focus .listeners-row { justify-content: center; }
 
 /* Karaoke Mode (Spotify-style Full-Stage Lyrics) */
 body.is-karaoke .scrim-base {
-  background: radial-gradient(ellipse 68% 58% at 50% 42%, rgba(var(--p-rgb), 0.14) 0%, rgba(5, 6, 10, 0.84) 76%);
+  background: radial-gradient(ellipse 72% 62% at 50% 44%, rgba(var(--p-rgb), 0.12) 0%, rgba(5, 6, 10, 0.80) 58%, rgba(5, 6, 10, 0.90) 100%);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
 }
 body.is-karaoke .scrim-left,
 body.is-karaoke .scrim-right { opacity: 0; }
@@ -534,16 +536,16 @@ body.is-karaoke .lyr-line {
   font-weight: 700;
   line-height: 1.38;
   letter-spacing: -0.015em;
-  color: rgba(255, 255, 255, 0.34);
+  color: rgba(255, 255, 255, 0.44);
   text-align: center;
   transform-origin: center center;
   transition: color .36s var(--ease), transform .38s var(--ease), text-shadow .36s var(--ease);
 }
 body.is-karaoke .lyr-line.is-past {
-  color: rgba(255, 255, 255, 0.20);
+  color: rgba(255, 255, 255, 0.24);
 }
 body.is-karaoke .lyr-line.is-near {
-  color: rgba(255, 255, 255, 0.56);
+  color: rgba(255, 255, 255, 0.70);
 }
 body.is-karaoke .lyr-line.is-on {
   font-size: clamp(23px, 2.75vw, 35px);
@@ -575,30 +577,30 @@ body.is-karaoke .hud-left {
   border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 body.is-karaoke .hud-deck {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) minmax(340px, 460px) minmax(0, 1fr) 52px;
+  grid-template-rows: auto auto;
+  column-gap: 16px;
+  row-gap: 5px;
   align-items: center;
-  gap: 16px;
   padding-top: 0;
 }
 body.is-karaoke .disc-wrap {
+  grid-column: 1;
+  grid-row: 1 / 3;
   width: 52px;
   height: 52px;
 }
 body.is-karaoke .deck-info {
-  display: grid;
-  grid-template-columns: minmax(150px, 240px) 1fr auto;
-  grid-template-rows: auto auto;
-  column-gap: 20px;
-  row-gap: 5px;
-  align-items: center;
-  padding-bottom: 0;
+  display: contents;
 }
-body.is-karaoke .track-row { grid-column: 1; grid-row: 1 / 3; min-width: 0; }
+body.is-karaoke .track-row { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
 body.is-karaoke .track-cat,
 body.is-karaoke .listeners-row { display: none; }
 body.is-karaoke .track-title { font-size: 14px; }
 body.is-karaoke .track-artist { font-size: 12px; }
 body.is-karaoke .deck-controls { display: contents; }
-body.is-karaoke .ctrl-main { grid-column: 2; grid-row: 1; justify-content: center; gap: 10px; }
+body.is-karaoke .ctrl-main { grid-column: 3; grid-row: 1; justify-content: center; gap: 10px; }
 body.is-karaoke #btnShuffle { order: 1; }
 body.is-karaoke #btnLike { order: 2; }
 body.is-karaoke #btnPrev { order: 3; }
@@ -607,8 +609,8 @@ body.is-karaoke #btnPlay svg { width: 15px; height: 15px; }
 body.is-karaoke #btnNext { order: 5; }
 body.is-karaoke #btnAddPl { order: 6; }
 body.is-karaoke #btnRepeat { order: 7; }
-body.is-karaoke .progress-row { grid-column: 2; grid-row: 2; }
-body.is-karaoke .vol-wrap { grid-column: 3; grid-row: 1 / 3; margin-left: 0; }
+body.is-karaoke .progress-row { grid-column: 3; grid-row: 2; }
+body.is-karaoke .vol-wrap { grid-column: 4 / 6; grid-row: 1 / 3; justify-self: end; margin-left: 0; }
 
 /* Top-Left Floating Queue */
 .hud-queue {
@@ -859,35 +861,88 @@ body.is-muted .vol-btn .i-vol { display: none; }
 body.is-muted .vol-btn .i-mute { display: block; color: var(--red); }
 
 .vol-meter {
+  position: relative;
+  width: 102px;
+  height: 22px;
   display: flex;
-  align-items: flex-end;
-  gap: 2.5px;
-  height: 18px;
-  padding: 2px 1px;
+  align-items: center;
   cursor: pointer;
   touch-action: none;
 }
-.vol-meter i {
-  width: 3.5px;
+.vol-rail {
+  position: relative;
+  width: 100%;
+  height: 2px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.15);
-  transition: background-color .1s, box-shadow .1s;
+  background: rgba(255, 255, 255, 0.16);
+  transition: height .15s var(--ease), background-color .15s;
 }
-.vol-meter i.is-on {
-  background: var(--p);
-  box-shadow: 0 0 6px rgba(var(--p-rgb), 0.55);
+.vol-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--vol, 75%);
+  border-radius: 1px;
+  background: linear-gradient(90deg, rgba(var(--p-rgb), 0.45), var(--p));
+  box-shadow: 0 0 10px rgba(var(--p-rgb), 0.65);
+}
+.vol-ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.vol-ticks i {
+  width: 1px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.vol-ticks i:nth-child(3) {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.34);
+}
+.vol-needle {
+  position: absolute;
+  left: var(--vol, 75%);
+  top: 50%;
+  width: 3px;
+  height: 11px;
+  transform: translate(-50%, -50%);
+  border-radius: 1.5px;
+  background: #fff;
+  box-shadow: 0 0 8px rgba(var(--p-rgb), 0.85), 0 1px 4px rgba(0, 0, 0, 0.9);
+  transition: height .15s var(--ease), box-shadow .15s, background-color .15s;
+  pointer-events: none;
+}
+.vol-wrap:hover .vol-rail,
+.vol-wrap.is-drag .vol-rail {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.vol-wrap:hover .vol-needle,
+.vol-wrap.is-drag .vol-needle {
+  height: 14px;
+  box-shadow: 0 0 12px rgba(var(--p-rgb), 1), 0 1px 5px rgba(0, 0, 0, 0.95);
+}
+body.is-muted .vol-needle {
+  background: rgba(255, 255, 255, 0.38);
+  box-shadow: none;
 }
 .vol-pct {
   font-family: var(--mono);
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.52);
-  width: 28px;
-  opacity: 0;
-  transition: opacity .16s;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.48);
+  width: 30px;
+  text-align: right;
+  transition: color .16s;
   pointer-events: none;
 }
 .vol-wrap:hover .vol-pct,
-.vol-wrap.is-drag .vol-pct { opacity: 1; }
+.vol-wrap.is-drag .vol-pct { color: #fff; }
 
 input[type="range"] {
   -webkit-appearance: none;

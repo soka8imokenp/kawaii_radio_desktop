@@ -316,27 +316,23 @@ function toast(msg) {
 const audio = $('#audio');
 audio.volume = S.volume;
 
-const VOL_BARS = 14;
 const volMeter = $('#volMeter');
 if (volMeter) {
-  volMeter.innerHTML = Array.from({ length: VOL_BARS }, (_, i) => {
-    const h = Math.round(5 + (i / (VOL_BARS - 1)) * 8);
-    return `<i style="height:${h}px"></i>`;
-  }).join('');
+  volMeter.innerHTML =
+    '<span class="vol-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+    '<span class="vol-rail"><span class="vol-fill"></span></span>' +
+    '<span class="vol-needle"></span>';
 }
 
 function renderVolumeUI() {
   const effective = S.muted ? 0 : S.volume;
-  const lit = effective * VOL_BARS;
+  const pct = Math.max(0, Math.min(100, effective * 100));
   if (volMeter) {
-    [...volMeter.children].forEach((bar, i) => {
-      const on = i < Math.round(lit);
-      bar.classList.toggle('is-on', on);
-    });
-    volMeter.setAttribute('aria-valuenow', String(Math.round(effective * 100)));
+    volMeter.style.setProperty('--vol', `${pct.toFixed(2)}%`);
+    volMeter.setAttribute('aria-valuenow', String(Math.round(pct)));
   }
   const pctEl = $('#volPct');
-  if (pctEl) pctEl.textContent = `${Math.round(effective * 100)}%`;
+  if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
 }
 
 const vinyl = new window.VinylDisc($('#vinylCanvas'));
