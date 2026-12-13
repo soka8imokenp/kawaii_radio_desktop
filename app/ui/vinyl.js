@@ -75,12 +75,15 @@ class VinylDisc {
 
     const cx = cssSize / 2;
     const cy = cssSize / 2;
-    const cell = 2.6;
-    const ringR = cssSize / 2 - 4;
-    const n = Math.max(28, Math.floor((2 * Math.PI * ringR) / (cell + 1.6)));
+    const isMini = cssSize < 120;
+    const cell = isMini ? 1.8 : Math.max(3.0, Math.min(5.2, cssSize * 0.0104));
+    const gap = isMini ? 1.5 : cell * 0.68;
+    const pad = isMini ? 2 : Math.ceil(cell * 1.4 + 4);
+    const ringR = cssSize / 2 - pad;
+    const n = Math.max(28, Math.floor((2 * Math.PI * ringR) / (cell + gap)));
     const filled = this.progress * n;
     const at = Math.min(n - 1, Math.floor(filled));
-    const emptyCol = 'rgba(255,255,255,0.12)';
+    const emptyCol = 'rgba(255,255,255,0.16)';
 
     const [ar, ag, ab] = this.accentRgb;
     // 1. Pixel Progress Ring
@@ -88,9 +91,11 @@ class VinylDisc {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((2 * Math.PI * i) / n);
+      let s = cell;
       if (this.progress > 0 && i === at) {
+        s = isMini ? cell : cell + 0.9;
         ctx.shadowColor = this.accentHex;
-        ctx.shadowBlur = 8;
+        ctx.shadowBlur = isMini ? 4 : 12;
         ctx.fillStyle = '#FFFFFF';
       } else if (i < filled) {
         const a = trailAlpha(i, filled, this.t);
@@ -98,21 +103,16 @@ class VinylDisc {
       } else {
         ctx.fillStyle = emptyCol;
       }
-      ctx.fillRect(-cell / 2, -ringR - cell / 2, cell, cell);
+      ctx.fillRect(-s / 2, -ringR - s / 2, s, s);
       ctx.restore();
     }
 
-    // 2. Glossy Black Vinyl Rim (6% outer rim) with 3D drop shadow
-    const discR = ringR - 7;
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    ctx.shadowBlur = 28;
-    ctx.shadowOffsetY = 10;
+    // 2. Glossy Black Vinyl Rim (6% outer rim)
+    const discR = ringR - (isMini ? 3 : Math.max(8, cell * 2.0));
     ctx.beginPath();
     ctx.arc(cx, cy, discR, 0, Math.PI * 2);
     ctx.fillStyle = '#09090d';
     ctx.fill();
-    ctx.restore();
 
     // 3D Chamfered metallic outer bevel
     const rimGrad = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR, cy + discR);
