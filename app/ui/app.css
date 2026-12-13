@@ -119,17 +119,26 @@ body.is-overlay .scrim-base {
   background: linear-gradient(to right, rgba(4, 5, 8, 0.88) 0%, rgba(4, 5, 8, 0.62) 58%, transparent 100%);
 }
 .scrim-right {
-  top: 0; bottom: 0; right: 0; width: 520px;
-  background: linear-gradient(to left, rgba(5, 6, 10, 0.88) 0%, rgba(5, 6, 10, 0.62) 58%, transparent 100%);
-  transition: width .32s var(--ease), background .32s var(--ease), backdrop-filter .32s var(--ease), opacity .32s var(--ease);
+  top: 0; bottom: 0; right: 0; width: clamp(480px, 42vw, 600px);
+  background: linear-gradient(to left, rgba(5, 6, 10, 0.88) 0%, rgba(5, 6, 10, 0.56) 54%, transparent 100%);
+  transition: opacity .38s var(--ease);
 }
-body.is-pane-info .scrim-right {
-  width: clamp(460px, 42vw, 600px);
-  background: linear-gradient(to left, rgba(5, 6, 10, 0.94) 0%, rgba(5, 6, 10, 0.84) 68%, transparent 100%);
+.scrim-right::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to left, rgba(5, 6, 10, 0.92) 0%, rgba(5, 6, 10, 0.78) 68%, transparent 100%);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 72%, transparent 100%);
-  mask-image: linear-gradient(to left, #000 0%, #000 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, #000 70%, transparent 100%);
+  opacity: 0;
+  transition: opacity .42s var(--ease);
+  will-change: opacity;
+  pointer-events: none;
+}
+body.is-pane-info .scrim-right::after {
+  opacity: 1;
 }
 .scrim-bottom {
   left: 0; right: 0; bottom: 0; height: 270px;
@@ -1121,7 +1130,11 @@ input[type="range"]:active::-webkit-slider-thumb {
 
 .r-body { flex: 1; min-height: 0; position: relative; }
 .r-pane { position: absolute; inset: 0; display: none; flex-direction: column; }
-.r-pane.is-on { display: flex; }
+.r-pane.is-on { display: flex; animation: paneIn .22s var(--ease); }
+@keyframes paneIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 .lyr-tools {
   position: absolute;
