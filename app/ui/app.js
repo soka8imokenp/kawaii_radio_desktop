@@ -55,6 +55,7 @@ const S = {
   renderStyle: store.get('renderStyle', 'ascii'),
   zen: false,
   focus: false,
+  karaoke: false,
   station: store.get('station', 'jpop'),
   volume: store.get('volume', 0.75),
   muted: false,
@@ -233,6 +234,7 @@ async function refreshWeather() {
 }
 
 function toggleZen() {
+  if (!S.zen && S.karaoke) toggleKaraoke(false);
   S.zen = !S.zen;
   document.body.classList.toggle('is-zen', S.zen);
   $('#btnZen')?.classList.toggle('is-on', S.zen);
@@ -240,10 +242,46 @@ function toggleZen() {
 $('#btnZen')?.addEventListener('click', toggleZen);
 
 function toggleFocus(want) {
-  S.focus = typeof want === 'boolean' ? want : !S.focus;
+  const next = typeof want === 'boolean' ? want : !S.focus;
+  if (next && S.karaoke) toggleKaraoke(false);
+  S.focus = next;
   document.body.classList.toggle('is-focus', S.focus);
 }
-$('#btnFocusExit')?.addEventListener('click', () => toggleFocus(false));
+
+function toggleKaraoke(want) {
+  const next = typeof want === 'boolean' ? want : !S.karaoke;
+  if (next) {
+    if (S.view !== 'efir') switchView('efir');
+    if (S.focus) toggleFocus(false);
+    if (S.zen) {
+      S.zen = false;
+      document.body.classList.remove('is-zen');
+      $('#btnZen')?.classList.remove('is-on');
+    }
+    if (S.rightPane !== 'lyr') {
+      S.rightPane = 'lyr';
+      $$('#rightTabs .r-tab').forEach((t) => t.classList.toggle('is-on', t.dataset.pane === 'lyr'));
+      $$('.r-pane').forEach((p) => p.classList.toggle('is-on', p.id === 'pane-lyr'));
+      const cw = $('#chatWidget');
+      if (cw) cw.hidden = true;
+    }
+  }
+  S.karaoke = next;
+  document.body.classList.toggle('is-karaoke', S.karaoke);
+  $('#btnKaraoke')?.classList.toggle('is-on', S.karaoke);
+  $('#btnKaraokeInline')?.classList.toggle('is-on', S.karaoke);
+  lyrManualUntil = 0;
+  const syncBtn = $('#btnLyrSync');
+  if (syncBtn) syncBtn.hidden = true;
+  requestAnimationFrame(() => scrollActiveLyric(false));
+}
+
+$('#btnKaraoke')?.addEventListener('click', () => toggleKaraoke());
+$('#btnKaraokeInline')?.addEventListener('click', () => toggleKaraoke());
+$('#btnFocusExit')?.addEventListener('click', () => {
+  if (S.focus) toggleFocus(false);
+  if (S.karaoke) toggleKaraoke(false);
+});
 
 // Window controls & drag/resize
 $('#winMin').addEventListener('click', () => invoke('window_action', { action: 'minimize' }));
@@ -748,6 +786,33 @@ setInterval(() => {
 /* ───────────── Track Update: Meta, Queue, Lyrics, Info, MediaSession */
 let parsedLyrics = [];
 let activeLyricIdx = -1;
+let lyrManualUntil = 0;
+
+function scrollActiveLyric(smooth = true) {
+  if (activeLyricIdx < 0) return;
+  const box = $('#lyrLines');
+  const lines = $$('.lyr-line', box);
+  const el = lines[activeLyricIdx];
+  if (!box || !el) return;
+  const target = el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2;
+  box.scrollTo({ top: Math.max(0, target), behavior: smooth ? 'smooth' : 'auto' });
+}
+
+(() => {
+  const box = $('#lyrLines');
+  const syncBtn = $('#btnLyrSync');
+  const markManual = () => {
+    lyrManualUntil = Date.now() + 4000;
+    if (S.karaoke && activeLyricIdx >= 0 && syncBtn) syncBtn.hidden = false;
+  };
+  box?.addEventListener('wheel', markManual, { passive: true });
+  box?.addEventListener('touchstart', markManual, { passive: true });
+  syncBtn?.addEventListener('click', () => {
+    lyrManualUntil = 0;
+    syncBtn.hidden = true;
+    scrollActiveLyric(true);
+  });
+})();
 
 function parseLrc(src) {
   if (!src) return [];
@@ -769,6 +834,7 @@ function renderLyrics(t) {
   const langs = [];
   if (t?.lyrics?.romaji) langs.push(['romaji', 'Romaji']);
   if (t?.lyrics?.kanji) langs.push(['kanji', 'Kanji']);
+  if (t?.lyrics?.romaji && t?.lyrics?.kanji) langs.push(['both', 'Juft']);
   if (t?.lyrics?.uzbek) langs.push(['uzbek', 'Oʻzbekcha']);
 
   const langBtn = $('#langBtn');
@@ -790,9 +856,19 @@ function renderLyrics(t) {
     if (langs.length === 1) S.lang = langs[0][0];
   }
 
-  const src = t?.lyrics?.[S.lang] || t?.lyrics?.romaji || t?.lyrics?.kanji || t?.lyrics?.uzbek || '';
+  let subLines = null;
+  let src = '';
+  if (S.lang === 'both' && t?.lyrics?.romaji && t?.lyrics?.kanji) {
+    src = t.lyrics.romaji;
+    subLines = parseLrc(t.lyrics.kanji);
+  } else {
+    src = t?.lyrics?.[S.lang] || t?.lyrics?.romaji || t?.lyrics?.kanji || t?.lyrics?.uzbek || '';
+  }
   parsedLyrics = parseLrc(src);
   activeLyricIdx = -1;
+  lyrManualUntil = 0;
+  const syncBtn = $('#btnLyrSync');
+  if (syncBtn) syncBtn.hidden = true;
 
   const box = $('#lyrLines');
   if (!parsedLyrics.length) {
@@ -801,9 +877,26 @@ function renderLyrics(t) {
   }
   const timed = parsedLyrics[0].t >= 0;
   const pick = S.mode === 'pick';
-  box.innerHTML = parsedLyrics.map((l, i) =>
-    `<div class="lyr-line ${timed ? '' : 'is-plain'} ${pick && timed ? 'is-pick' : ''}" data-idx="${i}">${esc(l.text)}</div>`
-  ).join('');
+  box.innerHTML = parsedLyrics.map((l, i) => {
+    let subHtml = '';
+    if (subLines && subLines.length) {
+      let match = null;
+      if (timed && l.t >= 0) {
+        let bestDiff = 0.65;
+        for (const sl of subLines) {
+          if (sl.t < 0) continue;
+          const d = Math.abs(sl.t - l.t);
+          if (d <= bestDiff) { bestDiff = d; match = sl; }
+        }
+      } else if (subLines.length === parsedLyrics.length) {
+        match = subLines[i];
+      }
+      if (match && match.text && match.text !== l.text) {
+        subHtml = `<span class="lyr-sub">${esc(match.text)}</span>`;
+      }
+    }
+    return `<div class="lyr-line ${timed ? '' : 'is-plain'} ${pick && timed ? 'is-pick' : ''}" data-idx="${i}">${esc(l.text)}${subHtml}</div>`;
+  }).join('');
 
   if (pick && timed) {
     $$('.lyr-line', box).forEach((el) => {
@@ -826,10 +919,15 @@ function updateLyricHighlight(posSec) {
   activeLyricIdx = idx;
   const box = $('#lyrLines');
   const lines = $$('.lyr-line', box);
-  lines.forEach((el, i) => el.classList.toggle('is-on', i === idx));
-  if (idx >= 0 && lines[idx] && S.view === 'efir' && S.rightPane === 'lyr') {
-    const target = lines[idx].offsetTop - box.clientHeight / 2 + lines[idx].clientHeight / 2;
-    box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+  lines.forEach((el, i) => {
+    el.classList.toggle('is-on', i === idx);
+    el.classList.toggle('is-past', idx >= 0 && i < idx);
+    el.classList.toggle('is-near', idx >= 0 && (i === idx - 1 || i === idx + 1));
+  });
+  if (idx >= 0 && lines[idx] && S.view === 'efir' && (S.rightPane === 'lyr' || S.karaoke) && Date.now() >= lyrManualUntil) {
+    const syncBtn = $('#btnLyrSync');
+    if (syncBtn) syncBtn.hidden = true;
+    scrollActiveLyric(true);
   }
 }
 
@@ -1180,6 +1278,7 @@ function clearChatUnread() {
 
 /* ───────────── Navigation & Views */
 function switchView(view) {
+  if (view !== 'efir' && S.karaoke) toggleKaraoke(false);
   S.view = view;
   document.body.classList.toggle('is-overlay', view !== 'efir');
   $$('.tb-nav-btn[data-view]').forEach((b) => b.classList.toggle('is-on', b.dataset.view === view));
@@ -2973,6 +3072,7 @@ function renderSettings() {
           <div class="hk-row"><span>Aralash / Takrorlash</span><span class="hk-keys"><kbd>S</kbd><kbd>R</kbd></span></div>
           <div class="hk-row"><span>Ovoz balandligi</span><span class="hk-keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>M</kbd></span></div>
           <div class="hk-row"><span>Zen / Sevimli</span><span class="hk-keys"><kbd>Z</kbd><kbd>L</kbd></span></div>
+          <div class="hk-row"><span>Karaoke rejimi</span><span class="hk-keys"><kbd>K</kbd></span></div>
           <div class="hk-row"><span>Qidiruv</span><span class="hk-keys"><kbd>Ctrl</kbd><kbd>K</kbd></span></div>
           <div class="hk-row"><span>Toʻliq ekran</span><span class="hk-keys"><kbd>F11</kbd></span></div>
           <div class="hk-row"><span>Yopish / Chiqish</span><span class="hk-keys"><kbd>Esc</kbd></span></div>
@@ -3150,7 +3250,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'F11') { e.preventDefault(); invoke('window_action', { action: 'fullscreen' }); return; }
-  if (e.key === 'Escape') { closeModal(); if (S.focus) toggleFocus(false); if (S.view !== 'efir') switchView('efir'); return; }
+  if (e.key === 'Escape') { closeModal(); if (S.focus) toggleFocus(false); if (S.karaoke) toggleKaraoke(false); if (S.view !== 'efir') switchView('efir'); return; }
   if (inInput) return;
 
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -3160,6 +3260,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 's' && S.mode === 'pick') toggleShuffle();
   else if (e.key.toLowerCase() === 'r' && S.mode === 'pick') cycleRepeat();
   else if (e.key.toLowerCase() === 'z') toggleZen();
+  else if (e.key.toLowerCase() === 'k') toggleKaraoke();
   else if (e.key.toLowerCase() === 'l') toggleLike();
   else if (e.key.toLowerCase() === 'm') $('#btnMute').click();
   else if (e.key === 'ArrowUp') { e.preventDefault(); setVolume(S.volume + 0.05); }
