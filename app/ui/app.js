@@ -19,6 +19,82 @@ const hhmmTashkent = (ms) => {
 };
 const absUrl = (p) => (!p ? '' : p.startsWith('http') ? p : API + p);
 
+function safeMediaUrl(u, allowData = false) {
+  if (!u || typeof u !== 'string') return '';
+  const s = u.trim();
+  if (!s || /[\r\n"'()\\<>]/.test(s)) return '';
+  if (allowData) {
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+    if (s.startsWith('blob:')) return s;
+  }
+  if (s.startsWith('/') || s.startsWith('assets/')) return absUrl(s);
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:') return parsed.href;
+  } catch {}
+  return '';
+}
+
+function cssBg(u, allowData = false) {
+  const safe = safeMediaUrl(u, allowData);
+  return safe ? `background-image:url('${esc(safe)}')` : '';
+}
+
+const blobDB = (() => {
+  let dbp = null;
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise((res) => {
+      try {
+        const req = indexedDB.open('kawaii_radio_blobs', 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => res(null);
+      } catch { res(null); }
+    });
+    return dbp;
+  }
+  return {
+    async get(k) {
+      const db = await open();
+      if (!db) return null;
+      return new Promise((res) => {
+        try {
+          const tx = db.transaction('kv', 'readonly');
+          const r = tx.objectStore('kv').get(k);
+          r.onsuccess = () => res(r.result ?? null);
+          r.onerror = () => res(null);
+        } catch { res(null); }
+      });
+    },
+    async set(k, v) {
+      const db = await open();
+      if (!db) return;
+      return new Promise((res) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(v, k);
+          tx.oncomplete = () => res();
+          tx.onerror = () => res();
+        } catch { res(); }
+      });
+    },
+    async del(k) {
+      const db = await open();
+      if (!db) return;
+      return new Promise((res) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').delete(k);
+          tx.oncomplete = () => res();
+          tx.onerror = () => res();
+        } catch { res(); }
+      });
+    },
+  };
+})();
+const plCovers = new Map();
+
 /* ───────────── Persistent Store */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('kr2.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -48,7 +124,7 @@ const S = {
   sceneFilter: 'all',
   settingsTab: 'look',
   scrimDim: store.get('scrimDim', 42),
-  customSceneImg: store.get('customSceneImg', ''),
+  customSceneImg: '',
   customVideoUrl: '',
   sceneMode: store.get('sceneMode', 'live'),
   weatherOverride: store.get('weatherOverride', 'auto'),
@@ -222,6 +298,7 @@ function applyTheme() {
 }
 
 async function refreshWeather() {
+  if (S.weatherOverride !== 'auto' && (S.sceneMode === 'off' || S.sceneMode === 'clouds')) return;
   try {
     const res = await invoke('get_weather');
     if (res && res.kind) {
@@ -478,7 +555,7 @@ function stationOf(t) {
 }
 
 async function loadTracks() {
-  const cached = store.get('playlistCache', null);
+  const cached = await blobDB.get('playlistCache');
   if (cached && Array.isArray(cached.tracks)) {
     for (const t of cached.tracks) tracks.set(t.id, t);
   }
@@ -488,7 +565,7 @@ async function loadTracks() {
       const j = await r.json();
       tracks.clear();
       for (const t of j.tracks || []) tracks.set(t.id, t);
-      store.set('playlistCache', { tracks: j.tracks || [] });
+      await blobDB.set('playlistCache', { tracks: j.tracks || [] });
     }
   } catch {}
   rebuildArtistCounts();
@@ -523,13 +600,12 @@ function slotNow() {
 }
 
 /* ───────────── Playback & Mode Switching */
-const kid = { token: store.get('kidToken', null), acc: store.get('kidAcc', null), you: null, pub: null };
+const kid = { authed: false, verified: false, acc: store.get('kidAcc', null), you: null, pub: null };
 function hasKp() {
   const a = kid.acc;
-  if (!a) return false;
+  if (!a || !kid.authed) return false;
   if (a.kpUntil && a.kpUntil > Date.now()) return true;
   if (a.adm) return true;
-  if (a.roles && a.roles.length) return true;
   if (kid.you && (kid.you.admin || kid.you.owner)) return true;
   return false;
 }
@@ -1437,7 +1513,14 @@ function bindSongRows(root, list, label) {
 function setPlaylistCover(plId, dataUrl) {
   const pl = S.playlists.find((p) => p.id === plId);
   if (!pl) return;
-  pl.cover = dataUrl || '';
+  if (dataUrl) {
+    plCovers.set(plId, dataUrl);
+    blobDB.set('plCover:' + plId, dataUrl);
+  } else {
+    plCovers.delete(plId);
+    blobDB.del('plCover:' + plId);
+  }
+  delete pl.cover;
   pl.updated = Date.now();
   store.set('playlists', S.playlists);
   scheduleSync();
@@ -1446,26 +1529,27 @@ function setPlaylistCover(plId, dataUrl) {
 }
 
 function collageHtml(songIds, customCover) {
-  if (customCover) {
-    return `<div class="pl-art"><img src="${esc(customCover)}" alt=""></div>`;
+  const safeCov = safeMediaUrl(customCover, true);
+  if (safeCov) {
+    return `<div class="pl-art"><img src="${esc(safeCov)}" alt=""></div>`;
   }
-  const imgs = (songIds || []).map((id) => tracks.get(id)?.coverArt).filter(Boolean).slice(0, 4);
+  const imgs = (songIds || []).map((id) => safeMediaUrl(tracks.get(id)?.coverArt)).filter(Boolean).slice(0, 4);
   if (imgs.length >= 4) {
-    return `<div class="pl-art grid2">${imgs.map((c) => `<img src="${absUrl(c)}" alt="">`).join('')}</div>`;
+    return `<div class="pl-art grid2">${imgs.map((c) => `<img src="${esc(c)}" alt="">`).join('')}</div>`;
   }
   if (imgs.length >= 1) {
-    return `<div class="pl-art"><img src="${absUrl(imgs[0])}" alt=""></div>`;
+    return `<div class="pl-art"><img src="${esc(imgs[0])}" alt=""></div>`;
   }
   return `<div class="pl-art" style="color:var(--fg-50)">♪</div>`;
 }
 
 function renderReleaseCards(releases, arId) {
   return `<div class="rel-grid">${releases.map((r) => {
-    const cov = absUrl(r.cover || r.thumb);
+    const cov = safeMediaUrl(r.cover || r.thumb);
     const kind = r.type === 'single' ? 'Singl' : (r.type === 'ep' ? 'EP' : 'Albom');
     const oursCount = (r.tracks || []).filter((rt) => rt.track && tracks.has(rt.track)).length;
     return `<div class="rel-card" data-rel="${esc(r.id)}" data-arid="${esc(arId)}">
-      <div class="rel-art" style="${cov ? `background-image:url('${cov}')` : ''}">
+      <div class="rel-art" style="${cov ? `background-image:url('${esc(cov)}')` : ''}">
         ${cov ? '' : '<span>♪</span>'}
         ${oursCount ? `<span class="rel-ours">${oursCount} ▶</span>` : ''}
       </div>
@@ -1518,10 +1602,10 @@ async function renderLibrary() {
       const grid = $('#arAllGrid', root);
       if (!grid) return;
       grid.innerHTML = filtered.length ? filtered.map((a) => {
-        const pic = absUrl(a.picture || a.thumb || a.photo || a.image);
+        const pic = safeMediaUrl(a.picture || a.thumb || a.photo || a.image);
         const cnt = artistTrackCounts.get(a.id) || 0;
         return `<div class="ar-card" data-ar="${esc(a.id)}">
-          <div class="ar-pic lg" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((a.name[0] || 'K').toUpperCase())}</div>
+          <div class="ar-pic lg" style="${cssBg(pic)}">${pic ? '' : esc((a.name[0] || 'K').toUpperCase())}</div>
           <div class="ar-name">${esc(a.name)}</div>
           <div class="ar-cnt">${cnt} ta qoʻshiq</div>
         </div>`;
@@ -1557,23 +1641,24 @@ async function renderLibrary() {
     const arr = pl.tracks || pl.songs || [];
     const list = arr.map((id) => tracks.get(id)).filter(Boolean);
     const totalSec = list.reduce((s, t) => s + (t.duration || 0), 0);
-    const atmoSrc = pl.cover || (list[0]?.coverArt ? absUrl(list[0].coverArt) : '');
-    const imgs = list.map((t) => absUrl(t.coverArt)).filter(Boolean).slice(0, 4);
+    const plCov = safeMediaUrl(plCovers.get(pl.id) || pl.cover || '', true);
+    const atmoSrc = plCov || (list[0]?.coverArt ? safeMediaUrl(list[0].coverArt) : '');
+    const imgs = list.map((t) => safeMediaUrl(t.coverArt)).filter(Boolean).slice(0, 4);
 
     let covInner = '<span style="font-size:38px;color:var(--fg-50)">♪</span>';
     let covGrid = false;
-    if (pl.cover) {
-      covInner = `<img src="${esc(pl.cover)}" alt="">`;
+    if (plCov) {
+      covInner = `<img src="${esc(plCov)}" alt="">`;
     } else if (imgs.length >= 4) {
       covGrid = true;
-      covInner = imgs.map((c) => `<img src="${c}" alt="">`).join('');
+      covInner = imgs.map((c) => `<img src="${esc(c)}" alt="">`).join('');
     } else if (imgs.length >= 1) {
-      covInner = `<img src="${imgs[0]}" alt="">`;
+      covInner = `<img src="${esc(imgs[0])}" alt="">`;
     }
 
     root.innerHTML = `
       <div class="ar-stage">
-        ${atmoSrc ? `<div class="ar-atmo" style="background-image:url('${esc(atmoSrc)}')"></div>` : ''}
+        ${atmoSrc ? `<div class="ar-atmo" style="${cssBg(atmoSrc, true)}"></div>` : ''}
         <div class="ar-stage-grid is-album">
           <div class="pl-hero-cov ${covGrid ? 'grid2' : ''}" id="plCoverDrop" title="Pleylist rasmini oʻzgartirish">
             ${covInner}
@@ -1581,7 +1666,7 @@ async function renderLibrary() {
               <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
               <span>Rasmni oʻzgartirish</span>
             </div>
-            ${pl.cover ? `<button type="button" class="pl-cov-clr" id="btnPlCoverClear" title="Asl holatiga qaytarish">×</button>` : ''}
+            ${plCov ? `<button type="button" class="pl-cov-clr" id="btnPlCoverClear" title="Asl holatiga qaytarish">×</button>` : ''}
           </div>
           <div class="ar-head-col">
             <div class="ar-kicker-row">
@@ -1921,7 +2006,7 @@ async function renderLibrary() {
       </div>
       <div class="ar-row">${artistsList.slice(0, 24).map((a) => `
         <div class="ar-bubble" data-ar="${esc(a.id)}">
-          <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.thumb || a.photo || a.image)}')"></div>
+          <div class="ar-pic" style="${cssBg(a.picture || a.thumb || a.photo || a.image)}"></div>
           <div class="ar-name">${esc(a.name)}</div>
         </div>`).join('')}
       </div>` : ''}
@@ -1936,7 +2021,7 @@ async function renderLibrary() {
       ${S.playlists.map((pl) => {
         const arr = pl.tracks || pl.songs || [];
         return `<div class="pl-card" data-pl="${esc(pl.id)}">
-          ${collageHtml(arr, pl.cover)}
+          ${collageHtml(arr, plCovers.get(pl.id) || pl.cover)}
           <div class="pl-name">${esc(pl.name)}</div>
           <div class="pl-sub">${arr.length} ta qoʻshiq</div>
         </div>`;
@@ -2077,9 +2162,14 @@ function chatId() {
 }
 
 function avatarUrl(a) {
-  if (!a) return '';
-  if (a.startsWith('k:')) return a.slice(2);
-  if (a.startsWith('u:')) { const p = a.split(':'); return `${API}/files/avatars/${p[1]}.jpg?v=${p[2]}`; }
+  if (!a || typeof a !== 'string') return '';
+  if (a.startsWith('k:')) return safeMediaUrl(a.slice(2), false);
+  if (a.startsWith('u:')) {
+    const p = a.split(':');
+    if (p.length >= 3 && /^[a-zA-Z0-9_-]{1,64}$/.test(p[1]) && /^[0-9]{1,20}$/.test(p[2])) {
+      return `${API}/files/avatars/${p[1]}.jpg?v=${p[2]}`;
+    }
+  }
   return '';
 }
 
@@ -2228,7 +2318,7 @@ function openUserCardModal(u) {
     </div>
   `);
   $('#ucClose')?.addEventListener('click', closeModal);
-  $('#ucOpenKid')?.addEventListener('click', () => invoke('open_external_url', { url: `https://id.kawaii.uz/u/${acc.username}` }));
+  $('#ucOpenKid')?.addEventListener('click', () => invoke('open_external_url', { url: `https://id.kawaii.uz/u/${encodeURIComponent(acc.username || '')}` }));
   $('#ucNowTrack')?.addEventListener('click', () => {
     if (nowTrack) {
       closeModal();
@@ -2243,15 +2333,22 @@ function msgHtml(m) {
   const time = new Date(m.ts).toTimeString().slice(0, 5);
   let body = '';
   if (m.kind === 'sticker') {
-    const f = stickers.get(m.body) || (m.body.startsWith('/') || m.body.startsWith('http') ? m.body : `/files/stickers/${m.body}.webp`);
-    body = /\.(webm|mp4)$/.test(f) ? `<video class="ch-st" src="${absUrl(f)}" autoplay loop muted playsinline></video>` : `<img class="ch-st" src="${absUrl(f)}">`;
+    const f = stickers.get(m.body);
+    const safeStk = safeMediaUrl(f, false);
+    if (!safeStk) {
+      body = `<div class="ch-txt">[stiker]</div>`;
+    } else {
+      body = /\.(webm|mp4)(\?|$)/i.test(safeStk)
+        ? `<video class="ch-st" src="${esc(safeStk)}" autoplay loop muted playsinline></video>`
+        : `<img class="ch-st" src="${esc(safeStk)}" alt="">`;
+    }
   } else {
     body = `<div class="ch-txt">${esc(m.body).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div>`;
   }
   const rep = m.reply || m.replyTo;
   const quote = rep ? `<div class="ch-quote" data-jump="${esc(rep.id || '')}" data-jtxt="${esc((rep.body || '').replace(/\*\*/g, '').trim().slice(0, 80))}" data-jname="${esc(rep.name || '')}" title="Xabarga oʻtish">↩ ${esc(rep.name || '')}: ${esc(rep.body || '')}</div>` : '';
-  const reacts = m.reactions ? Object.entries(m.reactions).filter(([, arr]) => arr.length).map(([em, arr]) =>
-    `<button type="button" class="ch-rx ${arr.includes(chatId().uid) ? 'is-me' : ''}" data-rx="${esc(em)}">${em} ${arr.length}</button>`
+  const reacts = m.reactions ? Object.entries(m.reactions).filter(([, arr]) => Array.isArray(arr) && arr.length).map(([em, arr]) =>
+    `<button type="button" class="ch-rx ${arr.includes(chatId().uid) ? 'is-me' : ''}" data-rx="${esc(em)}">${esc(em)} ${Number(arr.length) || 0}</button>`
   ).join('') : '';
 
   const myKidId = kid.acc?.id || null;
@@ -2263,7 +2360,7 @@ function msgHtml(m) {
   const isSticker = m.kind === 'sticker';
   const ini = esc((m.name || '?').trim().charAt(0).toUpperCase());
   const avHtml = av
-    ? `<div class="ch-av" style="background-image:url('${av}')" data-who="${esc(m.uid || '')}"></div>`
+    ? `<div class="ch-av" style="${cssBg(av)}" data-who="${esc(m.uid || '')}"></div>`
     : `<div class="ch-av" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${ini}</div>`;
   return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}" data-uid="${esc(m.uid || '')}" data-ts="${Number(m.ts || 0)}" data-rep-flag="${rep ? '1' : '0'}">
     <span class="ch-cont-ts">${time}</span>
@@ -2490,7 +2587,7 @@ function connectChat() {
       roomPin(m.room);
       kid.you = m.you || null;
       if (m.staff) chatStaff = m.staff;
-      if (kid.token) kidMe();
+      if (kid.authed) kidMe();
       syncListening();
     } else if (m.type === 'you') {
       kid.you = m.you || m;
@@ -2515,11 +2612,11 @@ function connectChat() {
     } else if (m.type === 'presence') {
       presence(m);
     } else if (m.type === 'deleted') {
-      $(`.ch-msg[data-id="${m.id}"]`)?.remove();
+      $(`.ch-msg[data-id="${CSS.escape(String(m.id ?? ''))}"]`)?.remove();
       msgMap.delete(Number(m.id));
       groupChatMsgs();
     } else if (m.type === 'purged') {
-      $$(`.ch-msg[data-uid="${m.uid}"]`).forEach((el) => {
+      $$(`.ch-msg[data-uid="${CSS.escape(String(m.uid ?? ''))}"]`).forEach((el) => {
         msgMap.delete(Number(el.dataset.id));
         el.remove();
       });
@@ -2529,7 +2626,7 @@ function connectChat() {
         if (msg.uid === m.uid) {
           msg.name = m.name || msg.name;
           msg.avatar = m.avatar || msg.avatar;
-          const el = $(`.ch-msg[data-id="${mid}"]`);
+          const el = $(`.ch-msg[data-id="${CSS.escape(String(mid))}"]`);
           if (el) el.outerHTML = msgHtml(msg);
         }
       }
@@ -2543,7 +2640,7 @@ function connectChat() {
       const msg = msgMap.get(Number(m.id));
       if (msg) {
         msg.reactions = m.reactions;
-        const el = $(`.ch-msg[data-id="${m.id}"]`);
+        const el = $(`.ch-msg[data-id="${CSS.escape(String(m.id ?? ''))}"]`);
         if (el) el.outerHTML = msgHtml(msg);
         groupChatMsgs();
       }
@@ -2594,7 +2691,7 @@ function reportPlayTimer(tid) {
     if (S.playing && !audio.paused && cur?.track?.id === tid) {
       const id = chatId();
       try {
-        await invoke('kid_api', { path: '/chat/play', token: kid.token || '', uid: id.uid, key: id.key, body: JSON.stringify({ uid: id.uid, key: id.key, id: tid }) });
+        await invoke('kid_api', { path: '/chat/play', uid: id.uid, key: id.key, body: JSON.stringify({ uid: id.uid, key: id.key, id: tid }) });
       } catch {}
     }
   }, 30000);
@@ -2623,7 +2720,8 @@ function updateAccountUI() {
   const av = $('#sbAv');
   if (av) {
     if (a) {
-      if (a.avatar) { av.style.backgroundImage = `url('${a.avatar}')`; av.textContent = ''; }
+      const safeAv = safeMediaUrl(a.avatar);
+      if (safeAv) { av.style.backgroundImage = `url('${safeAv}')`; av.textContent = ''; }
       else { av.style.backgroundImage = ''; av.textContent = (a.name || 'K')[0].toUpperCase(); }
     } else {
       av.style.backgroundImage = '';
@@ -2635,34 +2733,37 @@ function updateAccountUI() {
 }
 
 async function kidMe() {
-  if (!kid.token) return;
+  if (!kid.authed) return;
   try {
     const id = chatId();
-    const [st, txt] = await invoke('kid_api', { path: '/auth/me', token: kid.token, uid: id.uid, key: id.key, body: null });
+    const [st, txt] = await invoke('kid_api', { path: '/auth/me', uid: id.uid, key: id.key, body: null });
     if (st === 200) {
       const j = JSON.parse(txt);
+      kid.verified = true;
       kid.acc = j.account || j.acc || j;
       store.set('kidAcc', kid.acc);
       updateAccountUI();
     } else if (st === 401) {
-      kid.token = null; kid.acc = null;
-      store.set('kidToken', null); store.set('kidAcc', null);
+      kid.authed = false; kid.verified = false; kid.acc = null;
+      store.set('kidAcc', null);
       updateAccountUI();
     }
   } catch {}
 }
 
+let kidLoginPoll = null;
 async function kidLogin() {
+  if (kidLoginPoll) { clearInterval(kidLoginPoll); kidLoginPoll = null; }
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   const state = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   try {
     await invoke('kid_login', { state });
-    const poll = setInterval(async () => {
-      const tok = await invoke('kid_take');
-      if (tok) {
-        clearInterval(poll);
-        kid.token = tok;
-        store.set('kidToken', tok);
+    kidLoginPoll = setInterval(async () => {
+      const ok = await invoke('kid_take');
+      if (ok) {
+        clearInterval(kidLoginPoll);
+        kidLoginPoll = null;
+        kid.authed = true;
         await kidMe();
         await syncProgress();
         syncListening();
@@ -2670,7 +2771,7 @@ async function kidLogin() {
         return;
       }
       const open = await invoke('kid_open');
-      if (!open) clearInterval(poll);
+      if (!open) { clearInterval(kidLoginPoll); kidLoginPoll = null; }
     }, 350);
   } catch {
     toast('KIRISH OYNASI OCHILMADI');
@@ -2683,20 +2784,23 @@ $('#sbUser').addEventListener('click', () => {
 });
 
 const DESK_SLOT = 'desk-' + chatId().uid.slice(5, 13);
-let syncing = false, syncDebounce = null;
+let syncing = false, syncDebounce = null, syncGen = 0;
 function scheduleSync() {
+  syncGen++;
   clearTimeout(syncDebounce);
   syncDebounce = setTimeout(syncProgress, 2500);
 }
 
 async function syncProgress() {
-  if (!kid.token || syncing) return;
+  if (!kid.authed || syncing) return;
   syncing = true;
+  const gen = syncGen;
   const id = chatId();
-  const call = (body) => invoke('kid_api', { path: '/auth/sync', token: kid.token, uid: id.uid, key: id.key, body });
+  const call = (body) => invoke('kid_api', { path: '/auth/sync', uid: id.uid, key: id.key, body });
   try {
     const [st, txt] = await call(null);
     if (st !== 200) return;
+    if (gen !== syncGen) { scheduleSync(); return; }
     const remote = (JSON.parse(txt).data) || {};
     const now = Date.now(), cutoff = now - 180 * 864e5;
     let la = store.get('likesAt', null);
@@ -2712,7 +2816,7 @@ async function syncProgress() {
     devices[DESK_SLOT] = { ...(devices[DESK_SLOT] || {}), stats, seen: now };
     delete devices.desk;
 
-    // Merge local & remote playlists safely
+    // Merge local & remote playlists safely (strip heavy local base64 covers from cloud payload)
     const delPl = { ...(remote.deletedPlaylists || {}), ...(S.deletedPlaylists || {}) };
     const plMap = new Map();
     for (const pl of (remote.playlists || [])) if (!delPl[pl.id]) plMap.set(pl.id, pl);
@@ -2721,10 +2825,11 @@ async function syncProgress() {
       const ex = plMap.get(pl.id);
       if (!ex || (pl.updated || 0) >= (ex.updated || 0)) plMap.set(pl.id, pl);
     }
-    const mergedPlaylists = [...plMap.values()];
+    const mergedPlaylists = [...plMap.values()].map(({ cover, ...rest }) => rest);
     const merged = { ...remote, likes, unliked, playlists: mergedPlaylists, deletedPlaylists: delPl, devices };
     const [st2] = await call(JSON.stringify(merged));
     if (st2 !== 200) return;
+    if (gen !== syncGen) { scheduleSync(); return; }
 
     store.set('likesAt', likes); store.set('unlikedAt', unliked);
     S.liked = new Set(Object.keys(likes)); store.set('liked', [...S.liked]);
@@ -2943,7 +3048,7 @@ async function renderProfile(skipFetch = false) {
               const pic = ar ? absUrl(ar.picture || ar.thumb || ar.photo || ar.image) : '';
               return `
               <button type="button" class="pr-ar-item" ${ar ? `data-ar="${esc(ar.id)}"` : ''}>
-                <div class="pr-ar-pic" style="${pic ? `background-image:url('${pic}')` : ''}">
+                <div class="pr-ar-pic" style="${cssBg(pic)}">
                   ${pic ? '' : esc((name[0] || 'K').toUpperCase())}
                   <span class="pr-ar-cnt">${cnt}×</span>
                 </div>
@@ -2976,15 +3081,15 @@ async function renderProfile(skipFetch = false) {
 
   $('#btnLogin', root)?.addEventListener('click', kidLogin);
   $('#btnOpenKid', root)?.addEventListener('click', () => {
-    invoke('open_external_url', { url: `https://id.kawaii.uz/u/${a.username}` });
+    invoke('open_external_url', { url: `https://id.kawaii.uz/u/${encodeURIComponent(a.username || '')}` });
   });
   $('#profFavBtn', root)?.addEventListener('click', () => { S.libPage = 'liked'; switchView('library'); });
   $('#profPlBtn', root)?.addEventListener('click', () => { S.libPage = null; switchView('library'); });
   $('#profNowCard', root)?.addEventListener('click', () => switchView('efir'));
   $('#btnLogout', root)?.addEventListener('click', async () => {
-    try { const id = chatId(); await invoke('kid_api', { path: '/auth/logout', token: kid.token || '', uid: id.uid, key: id.key, body: null }); } catch {}
-    kid.token = null; kid.acc = null; kid.pub = null;
-    store.set('kidToken', null); store.set('kidAcc', null);
+    try { const id = chatId(); await invoke('kid_api', { path: '/auth/logout', uid: id.uid, key: id.key, body: null }); } catch {}
+    kid.authed = false; kid.verified = false; kid.acc = null; kid.pub = null;
+    store.set('kidAcc', null);
     updateAccountUI();
   });
 
@@ -3108,7 +3213,7 @@ function renderSettings() {
             ${S.customVideoUrl
               ? `<div class="sc-img is-add"><span class="sc-tag">VIDEO</span><span class="sc-chg" id="btnChangeCustom" title="Boshqa fayl yuklash">↻</span>▶</div>`
               : S.customSceneImg
-                ? `<div class="sc-img" style="background-image:url('${S.customSceneImg}')"><span class="sc-chg" id="btnChangeCustom" title="Boshqa fayl yuklash">↻</span></div>`
+                ? `<div class="sc-img" style="${cssBg(S.customSceneImg, true)}"><span class="sc-chg" id="btnChangeCustom" title="Boshqa fayl yuklash">↻</span></div>`
                 : `<div class="sc-img is-add">+</div>`}
             <div class="sc-name">Oʻz rasmingiz / video</div>
             <div class="sc-sub">${S.customVideoUrl ? 'Video faqat shu seansda' : (S.customSceneImg ? 'Tanlangan fon' : 'Rasm yoki MP4/WebM')}</div>
@@ -3344,7 +3449,7 @@ function renderSettings() {
         const dataUrl = cv.toDataURL('image/jpeg', 0.85);
         S.customVideoUrl = '';
         S.customSceneImg = dataUrl;
-        store.set('customSceneImg', dataUrl);
+        blobDB.set('customSceneImg', dataUrl);
         S.sceneTheme = 'custom';
         store.set('sceneTheme', 'custom');
         if (S.sceneMode === 'clouds' || S.sceneMode === 'off') {
@@ -3385,7 +3490,7 @@ function renderSettings() {
 /* ───────────── Hotkeys & Tray Events */
 window.addEventListener('keydown', (e) => {
   const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
+  if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.code === 'KeyF')) {
     e.preventDefault();
     switchView('search');
     return;
@@ -3398,12 +3503,12 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '1') tuneStation('jpop');
   else if (e.key === '2') tuneStation('ost');
   else if (e.key === '3') tuneStation('riot');
-  else if (e.key.toLowerCase() === 's' && S.mode === 'pick') toggleShuffle();
-  else if (e.key.toLowerCase() === 'r' && S.mode === 'pick') cycleRepeat();
-  else if (e.key.toLowerCase() === 'z') toggleZen();
-  else if (e.key.toLowerCase() === 'k') toggleKaraoke();
-  else if (e.key.toLowerCase() === 'l') toggleLike();
-  else if (e.key.toLowerCase() === 'm') $('#btnMute').click();
+  else if (e.code === 'KeyS' && S.mode === 'pick') toggleShuffle();
+  else if (e.code === 'KeyR' && S.mode === 'pick') cycleRepeat();
+  else if (e.code === 'KeyZ') toggleZen();
+  else if (e.code === 'KeyK') toggleKaraoke();
+  else if (e.code === 'KeyL') toggleLike();
+  else if (e.code === 'KeyM') $('#btnMute').click();
   else if (e.key === 'ArrowUp') { e.preventDefault(); setVolume(S.volume + 0.05); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); setVolume(S.volume - 0.05); }
   else if (e.key === 'ArrowRight' && S.mode === 'pick' && audio.duration) { audio.currentTime = Math.min(audio.duration, audio.currentTime + 5); }
@@ -3451,9 +3556,50 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+async function hydrateBlobs() {
+  // Migrate heavy images & cache out of localStorage into IndexedDB
+  const legacyScene = store.get('customSceneImg', '');
+  if (legacyScene) {
+    await blobDB.set('customSceneImg', legacyScene);
+    try { localStorage.removeItem('kr2.customSceneImg'); } catch {}
+  }
+  if (localStorage.getItem('kr2.playlistCache')) {
+    try { localStorage.removeItem('kr2.playlistCache'); } catch {}
+  }
+  let plChanged = false;
+  for (const pl of S.playlists) {
+    if (pl.cover) {
+      await blobDB.set('plCover:' + pl.id, pl.cover);
+      plCovers.set(pl.id, pl.cover);
+      delete pl.cover;
+      plChanged = true;
+    } else {
+      const c = await blobDB.get('plCover:' + pl.id);
+      if (c) plCovers.set(pl.id, c);
+    }
+  }
+  if (plChanged) store.set('playlists', S.playlists);
+
+  const savedScene = await blobDB.get('customSceneImg');
+  if (savedScene) {
+    S.customSceneImg = savedScene;
+    applyTheme();
+  }
+}
+
 /* ───────────── Boot */
 (async function boot() {
   applyTheme();
+  await hydrateBlobs();
+
+  // Migrate any legacy plain-text localStorage token into Windows DPAPI vault
+  const legTok = store.get('kidToken', null) || (() => { try { return JSON.parse(localStorage.getItem('kr.kidToken') || 'null'); } catch { return null; } })();
+  if (legTok && typeof legTok === 'string') {
+    try { await invoke('kid_migrate_token', { token: legTok }); } catch {}
+    try { localStorage.removeItem('kr2.kidToken'); localStorage.removeItem('kr.kidToken'); } catch {}
+  }
+  try { kid.authed = !!(await invoke('kid_has_token')); } catch {}
+
   updateAccountUI();
   renderSidebarPlaylists();
   updateModeUI();
@@ -3466,9 +3612,9 @@ function frame(now) {
   setInterval(refreshWeather, 15 * 60 * 1000);
   await tuneStation(S.station, true);
   connectChat();
-  if (kid.token) {
+  if (kid.authed) {
     await kidMe();
     await syncProgress();
   }
-  setInterval(() => { if (kid.token) syncProgress(); }, 5 * 60 * 1000);
+  setInterval(() => { if (kid.authed) syncProgress(); }, 5 * 60 * 1000);
 })();

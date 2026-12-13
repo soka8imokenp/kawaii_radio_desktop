@@ -2,7 +2,7 @@
 // (rendered panels + live content) is in ui/.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, WebviewWindow};
 
@@ -182,16 +182,109 @@ fn start_resize(window: WebviewWindow, dir: String) {
  * the browser round trip got stuck on "Salom!"). The login window catches that link itself, keeps the token and
  * closes. A kawaii://auth link (from a browser, through the registered scheme) is still accepted too. */
 const CLOUD: &str = "https://radio.kawaii.uz";
-static KID: Mutex<Option<String>> = Mutex::new(None);
+static KID_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+static KID_FRESH: AtomicBool = AtomicBool::new(false);
 static KID_STATE: Mutex<Option<String>> = Mutex::new(None);
 const KID_WIN: &str = "kid-auth";
 
+fn valid_kid_token(t: &str) -> bool {
+    t.starts_with("krs_") && t.len() >= 12 && t.len() <= 256 && !t.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn kid_token_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_local_data_dir().ok().map(|d| d.join("kid.bin"))
+}
+
+#[cfg(windows)]
+fn dpapi_protect(plain: &[u8]) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    unsafe {
+        let mut inp = CRYPT_INTEGER_BLOB { cbData: plain.len() as u32, pbData: plain.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        if CryptProtectData(&mut inp, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) == 0 {
+            return None;
+        }
+        let slice = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData as _);
+        Some(slice)
+    }
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(enc: &[u8]) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    unsafe {
+        let mut inp = CRYPT_INTEGER_BLOB { cbData: enc.len() as u32, pbData: enc.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        if CryptUnprotectData(&mut inp, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) == 0 {
+            return None;
+        }
+        let slice = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData as _);
+        Some(slice)
+    }
+}
+
+fn save_kid_token(app: &tauri::AppHandle, tok: &str) {
+    let Some(path) = kid_token_path(app) else { return };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    #[cfg(windows)]
+    {
+        if let Some(enc) = dpapi_protect(tok.as_bytes()) {
+            let _ = std::fs::write(&path, enc);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::write(&path, tok.as_bytes()).is_ok() {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+}
+
+fn load_kid_token(app: &tauri::AppHandle) {
+    let Some(path) = kid_token_path(app) else { return };
+    let Ok(raw) = std::fs::read(&path) else { return };
+    #[cfg(windows)]
+    let bytes = dpapi_unprotect(&raw);
+    #[cfg(not(windows))]
+    let bytes = Some(raw);
+    if let Some(b) = bytes {
+        if let Ok(tok) = String::from_utf8(b) {
+            let tok = tok.trim().to_string();
+            if valid_kid_token(&tok) {
+                *KID_TOKEN.lock().unwrap() = Some(tok);
+            }
+        }
+    }
+}
+
+fn clear_kid_token(app: &tauri::AppHandle) {
+    *KID_TOKEN.lock().unwrap() = None;
+    KID_FRESH.store(false, Ordering::SeqCst);
+    if let Some(path) = kid_token_path(app) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Keep the token if the state is ours. True when it was taken.
-fn kid_accept(t: Option<String>, s: Option<String>) -> bool {
+fn kid_accept(app: &tauri::AppHandle, t: Option<String>, s: Option<String>) -> bool {
     if let (Some(t), Some(s)) = (t, s) {
-        if t.starts_with("krs_") && KID_STATE.lock().unwrap().as_deref() == Some(s.as_str()) {
-            *KID.lock().unwrap() = Some(t);
-            return true;
+        if valid_kid_token(&t) {
+            let mut st = KID_STATE.lock().unwrap();
+            if st.as_deref() == Some(s.as_str()) {
+                *st = None;
+                drop(st);
+                save_kid_token(app, &t);
+                *KID_TOKEN.lock().unwrap() = Some(t);
+                KID_FRESH.store(true, Ordering::SeqCst);
+                return true;
+            }
         }
     }
     false
@@ -208,40 +301,84 @@ fn kid_pairs(u: &tauri::Url) -> (Option<String>, Option<String>) {
 }
 
 /// A kawaii://auth?t=…&s=… link from the browser.
-fn kid_link(arg: &str) {
+fn kid_link(app: &tauri::AppHandle, arg: &str) {
     let Ok(u) = arg.parse::<tauri::Url>() else { return };
     if u.scheme() != "kawaii" || u.host_str() != Some("auth") { return; }
     let (t, s) = kid_pairs(&u);
-    kid_accept(t, s);
+    kid_accept(app, t, s);
+}
+
+#[cfg(windows)]
+fn to_wide_null(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// Register the kawaii:// scheme for this user (no admin rights), pointing at this exe.
 #[cfg(windows)]
 fn register_scheme() {
-    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
     let Ok(exe) = std::env::current_exe() else { return };
     let cmd = format!("\"{}\" \"%1\"", exe.display());
-    let base = r"HKCU\Software\Classes\kawaii";
-    for args in [
-        vec!["add", base, "/ve", "/d", "URL:Kawaii Radio", "/f"],
-        vec!["add", base, "/v", "URL Protocol", "/d", "", "/f"],
-        vec!["add", &format!(r"{base}\shell\open\command"), "/ve", "/d", &cmd, "/f"],
-    ] {
-        let _ = std::process::Command::new("reg").args(&args).creation_flags(0x0800_0000).status();
+    unsafe {
+        let mut set_reg = |subkey: &str, name: Option<&str>, val: &str| {
+            let mut hk: HKEY = std::ptr::null_mut();
+            let sk = to_wide_null(subkey);
+            if RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                sk.as_ptr(),
+                0,
+                std::ptr::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_WRITE,
+                std::ptr::null(),
+                &mut hk,
+                std::ptr::null_mut(),
+            ) == 0
+            {
+                let v = to_wide_null(val);
+                let nm = name.map(to_wide_null);
+                let nm_ptr = nm.as_ref().map_or(std::ptr::null(), |x| x.as_ptr());
+                RegSetValueExW(hk, nm_ptr, 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32);
+                RegCloseKey(hk);
+            }
+        };
+        set_reg(r"Software\Classes\kawaii", None, "URL:Kawaii Radio");
+        set_reg(r"Software\Classes\kawaii", Some("URL Protocol"), "");
+        set_reg(r"Software\Classes\kawaii\shell\open\command", None, &cmd);
     }
 }
 
-/// Open a link in the user's default browser / app (Telegram links open the Telegram app).
-fn open_external(url: &str) {
+/// Open a validated external link in the user's default browser / Telegram app.
+fn open_external(url: &str, allow_tg: bool) -> bool {
+    if url.is_empty() || url.len() > 2048 || url.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Ok(u) = tauri::Url::parse(url) else { return false };
+    let ok = match u.scheme() {
+        "https" => u.host_str().is_some() && u.username().is_empty() && u.password().is_none(),
+        "tg" if allow_tg => matches!(u.host_str(), Some("resolve" | "login" | "msg_url" | "join")),
+        _ => false,
+    };
+    if !ok {
+        return false;
+    }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000).spawn();
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let op = to_wide_null("open");
+        let target = to_wide_null(u.as_str());
+        unsafe {
+            ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+        }
     }
     #[cfg(not(windows))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        let _ = std::process::Command::new("xdg-open").arg(u.as_str()).spawn();
     }
+    true
 }
 
 /// On /auth/done: send the intent:// link of the page to an address the login window catches (in case the
@@ -273,6 +410,7 @@ async fn kid_login(app: tauri::AppHandle, state: String) -> Result<(), String> {
     if let Some(old) = app.get_webview_window(KID_WIN) { let _ = old.destroy(); }
     let url: tauri::Url = format!("{CLOUD}/auth/start?s={state}").parse().map_err(|e| format!("{e}"))?;
     let nav_app = app.clone();
+    let new_win_app = app.clone();
     let b = tauri::WebviewWindowBuilder::new(&app, KID_WIN, tauri::WebviewUrl::External(url))
         .title("Kawaii ID · Kirish")
         .inner_size(480.0, 720.0)
@@ -282,13 +420,17 @@ async fn kid_login(app: tauri::AppHandle, state: String) -> Result<(), String> {
         .focused(true)
         .initialization_script(KID_SCRIPT)
         // target=_blank links (the Telegram button) open in the Telegram app / browser; the page keeps waiting
-        .on_new_window(|u, _| { open_external(u.as_str()); tauri::webview::NewWindowResponse::Deny })
+        .on_new_window(move |u, _| {
+            let _ = &new_win_app;
+            open_external(u.as_str(), true);
+            tauri::webview::NewWindowResponse::Deny
+        })
         .on_navigation(move |u| {
             let auth = matches!(u.scheme(), "intent" | "kawaii") && u.host_str() == Some("auth")
-                || (u.host_str() == Some("radio.kawaii.uz") && u.path() == "/__desk_auth");
+                || (u.scheme() == "https" && u.host_str() == Some("radio.kawaii.uz") && u.path() == "/__desk_auth");
             if auth {
                 let (t, s) = kid_pairs(u);
-                if kid_accept(t, s) {
+                if kid_accept(&nav_app, t, s) {
                     // close outside the webview's navigation callback
                     let a = nav_app.clone();
                     std::thread::spawn(move || {
@@ -301,19 +443,56 @@ async fn kid_login(app: tauri::AppHandle, state: String) -> Result<(), String> {
             }
             // Telegram links in the same window: hand them to the Telegram app
             if u.scheme() == "tg" || u.host_str() == Some("t.me") || u.host_str() == Some("telegram.me") {
-                open_external(u.as_str());
+                open_external(u.as_str(), true);
                 return false;
             }
-            matches!(u.scheme(), "http" | "https" | "about" | "data" | "blob")
+            if u.as_str() == "about:blank" {
+                return true;
+            }
+            if u.scheme() == "https" {
+                if let Some(h) = u.host_str() {
+                    return h == "radio.kawaii.uz"
+                        || h == "id.kawaii.uz"
+                        || h.ends_with(".kawaii.uz")
+                        || h == "oauth.telegram.org"
+                        || h == "telegram.org"
+                        || h.ends_with(".telegram.org");
+                }
+            }
+            false
         });
-    b.build().map_err(|e| format!("{e}"))?;
+    let win = b.build().map_err(|e| format!("{e}"))?;
+    win.on_window_event(|ev| {
+        if matches!(ev, tauri::WindowEvent::Destroyed) {
+            *KID_STATE.lock().unwrap() = None;
+        }
+    });
     Ok(())
 }
 
-/// The token brought back by the login window (once).
+/// True once when the login window or deep link has stored a fresh DPAPI-protected token.
 #[tauri::command]
-fn kid_take() -> Option<String> {
-    KID.lock().unwrap().take()
+fn kid_take() -> bool {
+    KID_FRESH.swap(false, Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn kid_has_token() -> bool {
+    KID_TOKEN.lock().unwrap().is_some()
+}
+
+#[tauri::command]
+fn kid_migrate_token(app: tauri::AppHandle, token: String) -> bool {
+    let mut cur = KID_TOKEN.lock().unwrap();
+    if cur.is_some() {
+        return true;
+    }
+    if valid_kid_token(&token) {
+        save_kid_token(&app, &token);
+        *cur = Some(token);
+        return true;
+    }
+    false
 }
 
 /// Is the login window still open (the user may close it without signing in).
@@ -322,9 +501,20 @@ fn kid_open(app: tauri::AppHandle) -> bool {
     app.get_webview_window(KID_WIN).is_some()
 }
 
-/// Account and listening calls, made from here (no CORS): /auth/me, /auth/logout, /auth/sync, /chat/play.
+fn valid_id_field(s: &str, max_len: usize) -> bool {
+    !s.is_empty() && s.len() <= max_len && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn read_bounded(r: ureq::Response, max_bytes: u64) -> String {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    let _ = r.into_reader().take(max_bytes).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// Account and listening calls, made from here (token stays in Rust): /auth/me, /auth/logout, /auth/sync, /chat/play.
 #[tauri::command]
-async fn kid_api(path: String, token: String, uid: String, key: String, body: Option<String>) -> Result<(u16, String), String> {
+async fn kid_api(app: tauri::AppHandle, path: String, uid: String, key: String, body: Option<String>) -> Result<(u16, String), String> {
     let (post, is_json) = match path.as_str() {
         "/auth/me" => (false, false),
         "/auth/logout" => (true, false),
@@ -332,7 +522,18 @@ async fn kid_api(path: String, token: String, uid: String, key: String, body: Op
         "/chat/play" => (true, true),
         _ => return Err("not allowed".into()),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    if !valid_id_field(&uid, 64) || !valid_id_field(&key, 128) {
+        return Err("bad chat credentials".into());
+    }
+    if let Some(ref b) = body {
+        if b.len() > 2 * 1024 * 1024 {
+            return Err("payload too large".into());
+        }
+    }
+    let token = KID_TOKEN.lock().unwrap().clone().unwrap_or_default();
+    let is_logout = path == "/auth/logout";
+    let is_me = path == "/auth/me";
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let tls = native_tls::TlsConnector::new().map_err(|e| format!("{e}"))?;
         let agent = ureq::AgentBuilder::new().tls_connector(Arc::new(tls)).timeout(std::time::Duration::from_secs(15)).build();
         let url = format!("{CLOUD}{path}");
@@ -349,27 +550,36 @@ async fn kid_api(path: String, token: String, uid: String, key: String, body: Op
         let payload = body.unwrap_or_default();
         let res = if post { req.send_string(&payload) } else { req.call() };
         match res {
-            Ok(r) => { let st = r.status(); Ok((st, r.into_string().unwrap_or_default())) }
-            Err(ureq::Error::Status(st, r)) => Ok((st, r.into_string().unwrap_or_default())),
+            Ok(r) => { let st = r.status(); Ok((st, read_bounded(r, 4 * 1024 * 1024))) }
+            Err(ureq::Error::Status(st, r)) => Ok((st, read_bounded(r, 1024 * 1024))),
             Err(e) => Err(format!("{e}")),
         }
     })
     .await
-    .map_err(|e| format!("{e}"))?
+    .map_err(|e| format!("{e}"))??;
+    if is_logout || (is_me && res.0 == 401) {
+        clear_kid_token(&app);
+    }
+    Ok(res)
 }
 
 /// The public Kawaii ID profile (LEVEL / XP / season RANK): https://id.kawaii.uz/api/v1/u/{username}.
 #[tauri::command]
 async fn kid_public(username: String) -> Result<(u16, String), String> {
-    if username.is_empty() || username.len() > 64 || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-') {
+    if username.is_empty()
+        || username.len() > 64
+        || username == "."
+        || username.contains("..")
+        || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
+    {
         return Err("bad username".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let tls = native_tls::TlsConnector::new().map_err(|e| format!("{e}"))?;
         let agent = ureq::AgentBuilder::new().tls_connector(Arc::new(tls)).timeout(std::time::Duration::from_secs(15)).build();
         match agent.get(&format!("https://id.kawaii.uz/api/v1/u/{username}")).set("User-Agent", "KawaiiRadioDesk").call() {
-            Ok(r) => { let st = r.status(); Ok((st, r.into_string().unwrap_or_default())) }
-            Err(ureq::Error::Status(st, r)) => Ok((st, r.into_string().unwrap_or_default())),
+            Ok(r) => { let st = r.status(); Ok((st, read_bounded(r, 2 * 1024 * 1024))) }
+            Err(ureq::Error::Status(st, r)) => Ok((st, read_bounded(r, 512 * 1024))),
             Err(e) => Err(format!("{e}")),
         }
     })
@@ -428,13 +638,12 @@ fn start_drag(window: WebviewWindow) {
     }
 }
 
-/// Open an external http(s) URL in the user's default browser.
+/// Open an external https URL in the user's default browser.
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
+    if !open_external(&url, false) {
         return Err("invalid url".into());
     }
-    open_external(&url);
     Ok(())
 }
 
@@ -628,15 +837,16 @@ fn main() {
     register_scheme();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            for a in &argv { kid_link(a); }
+            for a in &argv { kid_link(app, a); }
             if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_open, kid_api, kid_public, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_has_token, kid_migrate_token, kid_open, kid_api, kid_public, update_check, update_install])
         .setup(|app| {
             use tauri::Emitter;
             use tauri::menu::{Menu, MenuItem};
             use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+            load_kid_token(app.handle());
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_shadow(true);
                 #[cfg(windows)]
