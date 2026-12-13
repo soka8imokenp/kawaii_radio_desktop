@@ -158,7 +158,8 @@
                     <svg class="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                     <svg class="i-mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
                   </button>
-                  <input type="range" id="volRange" class="vol-slider" min="0" max="1" step="0.01" value="0.75" aria-label="Ovoz balandligi">
+                  <div class="vol-meter" id="volMeter" role="slider" aria-label="Ovoz balandligi" aria-valuemin="0" aria-valuemax="100" tabindex="0"></div>
+                  <span class="vol-pct" id="volPct">75%</span>
                 </div>
               </div>
 
@@ -181,7 +182,7 @@
 
           <div class="r-body">
             <div class="r-pane is-on" id="pane-lyr">
-              <div class="lang-bar" id="langBar" hidden></div>
+              <button type="button" class="lang-fab" id="langBtn" title="Matn tili" hidden></button>
               <div class="lyr-lines" id="lyrLines">
                 <div class="empty-msg">Matn yuklanmoqda…</div>
               </div>

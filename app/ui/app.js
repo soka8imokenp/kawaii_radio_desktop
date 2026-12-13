@@ -277,7 +277,29 @@ function toast(msg) {
 /* ───────────── Audio & Canvas Visuals */
 const audio = $('#audio');
 audio.volume = S.volume;
-$('#volRange').value = S.volume;
+
+const VOL_BARS = 14;
+const volMeter = $('#volMeter');
+if (volMeter) {
+  volMeter.innerHTML = Array.from({ length: VOL_BARS }, (_, i) => {
+    const h = Math.round(5 + (i / (VOL_BARS - 1)) * 8);
+    return `<i style="height:${h}px"></i>`;
+  }).join('');
+}
+
+function renderVolumeUI() {
+  const effective = S.muted ? 0 : S.volume;
+  const lit = effective * VOL_BARS;
+  if (volMeter) {
+    [...volMeter.children].forEach((bar, i) => {
+      const on = i < Math.round(lit);
+      bar.classList.toggle('is-on', on);
+    });
+    volMeter.setAttribute('aria-valuenow', String(Math.round(effective * 100)));
+  }
+  const pctEl = $('#volPct');
+  if (pctEl) pctEl.textContent = `${Math.round(effective * 100)}%`;
+}
 
 const vinyl = new window.VinylDisc($('#vinylCanvas'));
 const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
@@ -289,15 +311,30 @@ function setVolume(v) {
   S.volume = Math.max(0, Math.min(1, v));
   S.muted = S.volume === 0;
   audio.volume = S.muted ? 0 : S.volume;
-  const pct = (S.volume * 100).toFixed(1) + '%';
-  $('#volRange').value = S.volume;
-  $('#volRange').style.setProperty('--vol-pct', pct);
   document.body.classList.toggle('is-muted', S.muted);
   store.set('volume', S.volume);
+  renderVolumeUI();
 }
-$('#volRange').style.setProperty('--vol-pct', (S.volume * 100).toFixed(1) + '%');
+renderVolumeUI();
 
-$('#volRange').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
+if (volMeter) {
+  let draggingVol = false;
+  const pickVol = (e) => {
+    const r = volMeter.getBoundingClientRect();
+    if (r.width <= 0) return;
+    setVolume((e.clientX - r.left) / r.width);
+  };
+  volMeter.addEventListener('pointerdown', (e) => {
+    draggingVol = true;
+    $('#volWrap')?.classList.add('is-drag');
+    volMeter.setPointerCapture?.(e.pointerId);
+    pickVol(e);
+  });
+  volMeter.addEventListener('pointermove', (e) => { if (draggingVol) pickVol(e); });
+  const endVol = () => { draggingVol = false; $('#volWrap')?.classList.remove('is-drag'); };
+  volMeter.addEventListener('pointerup', endVol);
+  volMeter.addEventListener('pointercancel', endVol);
+}
 $('#volWrap')?.addEventListener('wheel', (e) => {
   e.preventDefault();
   setVolume(S.volume + (e.deltaY < 0 ? 0.05 : -0.05));
@@ -306,6 +343,7 @@ $('#btnMute').addEventListener('click', () => {
   S.muted = !S.muted;
   audio.volume = S.muted ? 0 : S.volume;
   document.body.classList.toggle('is-muted', S.muted);
+  renderVolumeUI();
 });
 
 let audioErrRetries = 0;
@@ -713,20 +751,23 @@ function renderLyrics(t) {
   if (t?.lyrics?.kanji) langs.push(['kanji', 'Kanji']);
   if (t?.lyrics?.uzbek) langs.push(['uzbek', 'Oʻzbekcha']);
 
-  const langBar = $('#langBar');
+  const langBtn = $('#langBtn');
   if (langs.length > 1) {
-    langBar.hidden = false;
     if (!langs.some(([k]) => k === S.lang)) S.lang = langs[0][0];
-    langBar.innerHTML = langs.map(([k, lbl]) => `<button type="button" class="lang-btn ${S.lang === k ? 'is-on' : ''}" data-lang="${k}">${lbl}</button>`).join('');
-    $$('.lang-btn', langBar).forEach((b) => {
-      b.addEventListener('click', () => {
-        S.lang = b.dataset.lang;
-        store.set('lang', S.lang);
-        renderLyrics(cur?.track);
-      });
-    });
+    const GLYPHS = { romaji: 'Aa', kanji: '漢', uzbek: 'UZ' };
+    const curInfo = langs.find(([k]) => k === S.lang) || langs[0];
+    langBtn.hidden = false;
+    langBtn.textContent = GLYPHS[S.lang] || 'Aa';
+    langBtn.classList.toggle('is-alt', S.lang !== 'romaji');
+    langBtn.title = `Matn: ${curInfo[1]} (almashtirish)`;
+    langBtn.onclick = () => {
+      const idx = langs.findIndex(([k]) => k === S.lang);
+      S.lang = langs[(idx + 1) % langs.length][0];
+      store.set('lang', S.lang);
+      renderLyrics(cur?.track);
+    };
   } else {
-    langBar.hidden = true;
+    langBtn.hidden = true;
     if (langs.length === 1) S.lang = langs[0][0];
   }
 
@@ -1269,7 +1310,21 @@ function bindSongRows(root, list, label) {
   }));
 }
 
-function collageHtml(songIds) {
+function setPlaylistCover(plId, dataUrl) {
+  const pl = S.playlists.find((p) => p.id === plId);
+  if (!pl) return;
+  pl.cover = dataUrl || '';
+  pl.updated = Date.now();
+  store.set('playlists', S.playlists);
+  scheduleSync();
+  toast(dataUrl ? 'PLEYLIST RASMI YANGILANDI' : 'PLEYLIST RASMI OLIB TASHLANDI');
+  if (S.view === 'library') renderLibrary();
+}
+
+function collageHtml(songIds, customCover) {
+  if (customCover) {
+    return `<div class="pl-art"><img src="${esc(customCover)}" alt=""></div>`;
+  }
   const imgs = (songIds || []).map((id) => tracks.get(id)?.coverArt).filter(Boolean).slice(0, 4);
   if (imgs.length >= 4) {
     return `<div class="pl-art grid2">${imgs.map((c) => `<img src="${absUrl(c)}" alt="">`).join('')}</div>`;
@@ -1378,21 +1433,94 @@ async function renderLibrary() {
     if (!pl) { S.libPage = null; renderLibrary(); return; }
     const arr = pl.tracks || pl.songs || [];
     const list = arr.map((id) => tracks.get(id)).filter(Boolean);
+    const totalSec = list.reduce((s, t) => s + (t.duration || 0), 0);
+    const atmoSrc = pl.cover || (list[0]?.coverArt ? absUrl(list[0].coverArt) : '');
+    const imgs = list.map((t) => absUrl(t.coverArt)).filter(Boolean).slice(0, 4);
+
+    let covInner = '<span style="font-size:38px;color:var(--fg-50)">♪</span>';
+    let covGrid = false;
+    if (pl.cover) {
+      covInner = `<img src="${esc(pl.cover)}" alt="">`;
+    } else if (imgs.length >= 4) {
+      covGrid = true;
+      covInner = imgs.map((c) => `<img src="${c}" alt="">`).join('');
+    } else if (imgs.length >= 1) {
+      covInner = `<img src="${imgs[0]}" alt="">`;
+    }
+
     root.innerHTML = `
-      <div class="pg-head">
-        <div>
-          <h2 class="pg-title">${esc(pl.name)}</h2>
-          <div class="pg-sub">${list.length} ta qoʻshiq</div>
+      <div class="ar-stage">
+        ${atmoSrc ? `<div class="ar-atmo" style="background-image:url('${esc(atmoSrc)}')"></div>` : ''}
+        <div class="ar-stage-grid is-album">
+          <div class="pl-hero-cov ${covGrid ? 'grid2' : ''}" id="plCoverDrop" title="Pleylist rasmini oʻzgartirish">
+            ${covInner}
+            <div class="pl-cov-ov">
+              <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Rasmni oʻzgartirish</span>
+            </div>
+            ${pl.cover ? `<button type="button" class="pl-cov-clr" id="btnPlCoverClear" title="Asl holatiga qaytarish">×</button>` : ''}
+          </div>
+          <div class="ar-head-col">
+            <div class="ar-kicker-row">
+              <span class="ar-tag-mono">PLEYLIST</span>
+              <span class="ar-meta-dot">·</span>
+              <span class="ar-meta-mono">${list.length} ta qoʻshiq</span>
+              ${totalSec ? `<span class="ar-meta-dot">·</span><span class="ar-meta-mono">${fmtDurLong(totalSec)}</span>` : ''}
+            </div>
+            <h2 class="ar-title">${esc(pl.name)}</h2>
+            <div class="ar-actions-bar">
+              ${list.length ? `
+                <button type="button" class="btn-primary" id="libPlayAll">▶ Tinglash</button>
+                <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
+                <div class="tb-sep" style="height:20px;margin:0 4px"></div>
+              ` : ''}
+              <button type="button" class="pl-ico-btn" id="libCovPl" title="Rasmni oʻzgartirish">
+                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              </button>
+              <button type="button" class="pl-ico-btn" id="libRenPl" title="Nomini oʻzgartirish">
+                <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              </button>
+              <button type="button" class="pl-ico-btn is-danger" id="libDelPl" title="Pleylistni oʻchirish">
+                <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${list.length ? `<button type="button" class="btn-primary" id="libPlayAll">▶ Ijro etish</button>` : ''}
-          ${list.length ? `<button type="button" class="btn-ghost" id="libShuffle">Aralash</button>` : ''}
-          <button type="button" class="btn-ghost" id="libRenPl">Nomini oʻzgartirish</button>
-          <button type="button" class="btn-ghost" id="libDelPl" style="color:var(--red)">Oʻchirish</button>
-        </div>
+        <input type="file" id="inpPlCover" accept="image/*" hidden>
       </div>
-      <div class="song-list">${list.length ? list.map((t) => songRowHtml(t, { removePlId: plId })).join('') : '<div class="empty-msg">Qoʻshiqlar yoʻq — + tugmasi orqali qoʻshing</div>'}</div>
+
+      <div class="ar-sec is-last">
+        <div class="song-list">${list.length ? list.map((t, i) => songRowHtml(t, { num: i + 1, removePlId: plId })).join('') : '<div class="empty-msg">Qoʻshiqlar yoʻq — + tugmasi orqali qoʻshing</div>'}</div>
+      </div>
     `;
+
+    const inpCov = $('#inpPlCover', root);
+    $('#plCoverDrop', root)?.addEventListener('click', () => inpCov?.click());
+    $('#libCovPl', root)?.addEventListener('click', () => inpCov?.click());
+    $('#btnPlCoverClear', root)?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPlaylistCover(plId, '');
+    });
+    inpCov?.addEventListener('change', () => {
+      const file = inpCov.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const size = 360;
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          const cv = document.createElement('canvas');
+          cv.width = size; cv.height = size;
+          cv.getContext('2d').drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          setPlaylistCover(plId, cv.toDataURL('image/jpeg', 0.82));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
     $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list, pl.name));
     $('#libShuffle')?.addEventListener('click', () => {
       const shuf = [...list].sort(() => Math.random() - 0.5);
@@ -1685,7 +1813,7 @@ async function renderLibrary() {
       ${S.playlists.map((pl) => {
         const arr = pl.tracks || pl.songs || [];
         return `<div class="pl-card" data-pl="${esc(pl.id)}">
-          ${collageHtml(arr)}
+          ${collageHtml(arr, pl.cover)}
           <div class="pl-name">${esc(pl.name)}</div>
           <div class="pl-sub">${arr.length} ta qoʻshiq</div>
         </div>`;
