@@ -2093,6 +2093,7 @@ function setStickersOpen(open) {
   if (!tray) return;
   tray.hidden = !open;
   btn?.classList.toggle('is-on', !!open);
+  updateChatScrollBtn();
 }
 
 async function loadStickers() {
@@ -2248,7 +2249,7 @@ function msgHtml(m) {
     body = `<div class="ch-txt">${esc(m.body).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div>`;
   }
   const rep = m.reply || m.replyTo;
-  const quote = rep ? `<div class="ch-quote">↩ ${esc(rep.name || '')}: ${esc(rep.body || '')}</div>` : '';
+  const quote = rep ? `<div class="ch-quote" data-jump="${esc(rep.id || '')}" data-jtxt="${esc((rep.body || '').replace(/\*\*/g, '').trim().slice(0, 80))}" data-jname="${esc(rep.name || '')}" title="Xabarga oʻtish">↩ ${esc(rep.name || '')}: ${esc(rep.body || '')}</div>` : '';
   const reacts = m.reactions ? Object.entries(m.reactions).filter(([, arr]) => arr.length).map(([em, arr]) =>
     `<button type="button" class="ch-rx ${arr.includes(chatId().uid) ? 'is-me' : ''}" data-rx="${esc(em)}">${em} ${arr.length}</button>`
   ).join('') : '';
@@ -2297,25 +2298,100 @@ function groupChatMsgs() {
   }
 }
 
-function scrollChatBottom() {
+let chatScrollUnread = 0;
+let pinnedMsgMeta = null;
+
+function updateChatScrollBtn() {
   const box = $('#chMsgs');
-  box.scrollTop = box.scrollHeight;
-  $('#chToBottom').hidden = true;
+  const btn = $('#chToBottom');
+  if (!box || !btn) return;
+  const dist = box.scrollHeight - box.scrollTop - box.clientHeight;
+  const stkOpen = !$('#chStickers')?.hidden;
+  if (dist <= 40) {
+    btn.hidden = true;
+    chatScrollUnread = 0;
+    const cnt = $('#chBotCnt');
+    if (cnt) cnt.hidden = true;
+  } else if (dist > 110 && !stkOpen) {
+    btn.hidden = false;
+  } else if (stkOpen) {
+    btn.hidden = true;
+  }
+}
+
+function scrollChatBottom(smooth = false) {
+  const box = $('#chMsgs');
+  if (!box) return;
+  box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  chatScrollUnread = 0;
+  const btn = $('#chToBottom');
+  const cnt = $('#chBotCnt');
+  if (btn) btn.hidden = true;
+  if (cnt) cnt.hidden = true;
 }
 
 function addMsgs(list, replace = false) {
   const box = $('#chMsgs');
-  if (replace) { box.innerHTML = ''; msgMap.clear(); }
+  if (replace) { box.innerHTML = ''; msgMap.clear(); chatScrollUnread = 0; }
   const atEnd = replace || box.scrollHeight - box.scrollTop - box.clientHeight < 70;
   box.insertAdjacentHTML('beforeend', list.map(msgHtml).join(''));
   groupChatMsgs();
-  if (atEnd) scrollChatBottom();
-  else $('#chToBottom').hidden = false;
+  if (atEnd) {
+    scrollChatBottom(false);
+  } else {
+    chatScrollUnread += list.length;
+    const cnt = $('#chBotCnt');
+    if (cnt && chatScrollUnread > 0) {
+      cnt.textContent = chatScrollUnread > 99 ? '99+' : String(chatScrollUnread);
+      cnt.hidden = false;
+    }
+    updateChatScrollBtn();
+  }
 }
 
-$('#chToBottom').addEventListener('click', scrollChatBottom);
+function jumpToChatMsg(id, fallbackText = '', fallbackName = '') {
+  const box = $('#chMsgs');
+  if (!box) return;
+  let target = id ? $(`.ch-msg[data-id="${CSS.escape(String(id))}"]`, box) : null;
+  if (!target && fallbackText) {
+    const needle = fallbackText.toLowerCase();
+    const rows = [...$$('.ch-msg', box)].reverse();
+    target = rows.find((el) => {
+      const txt = ($('.ch-txt', el)?.textContent || '').trim().toLowerCase();
+      if (!txt || (!txt.includes(needle) && !needle.includes(txt.slice(0, 24)))) return false;
+      if (fallbackName) {
+        const who = ($('.ch-name', el)?.textContent || '').trim();
+        if (who && who !== fallbackName) return false;
+      }
+      return true;
+    }) || rows.find((el) => {
+      const txt = ($('.ch-txt', el)?.textContent || '').trim().toLowerCase();
+      return txt && (txt.includes(needle) || needle.includes(txt.slice(0, 24)));
+    }) || null;
+  }
+  if (!target) {
+    toast('XABAR TARIXDAN TOPILMADI');
+    return;
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.remove('is-jump-flash');
+  void target.offsetWidth;
+  target.classList.add('is-jump-flash');
+  setTimeout(() => target.classList.remove('is-jump-flash'), 1500);
+}
+
+$('#chMsgs').addEventListener('scroll', updateChatScrollBtn, { passive: true });
+$('#chToBottom').addEventListener('click', () => scrollChatBottom(true));
+$('#chPin')?.addEventListener('click', () => {
+  if (pinnedMsgMeta) jumpToChatMsg(pinnedMsgMeta.id, pinnedMsgMeta.text, pinnedMsgMeta.name);
+});
 
 $('#chMsgs').addEventListener('click', (e) => {
+  const qEl = e.target.closest('.ch-quote');
+  if (qEl) {
+    jumpToChatMsg(qEl.dataset.jump, qEl.dataset.jtxt, qEl.dataset.jname);
+    return;
+  }
   const whoEl = e.target.closest('[data-who]');
   if (whoEl && whoEl.dataset.who) {
     if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return; }
@@ -2501,9 +2577,12 @@ function roomPin(r) {
   const p = r?.pinned || r?.pin;
   const box = $('#chPin');
   if (p && (p.body || p.text)) {
+    const clean = (p.body || p.text || '').replace(/\*\*/g, '').trim();
+    pinnedMsgMeta = { id: p.id || p.msgId || '', text: clean, name: p.name || '' };
     box.hidden = false;
-    $('#chPinTxt').textContent = (p.body || p.text || '').replace(/\*\*/g, '').trim() + (p.name ? ` — ${p.name}` : '');
+    $('#chPinTxt').textContent = clean + (p.name ? ` — ${p.name}` : '');
   } else {
+    pinnedMsgMeta = null;
     box.hidden = true;
   }
 }
