@@ -1721,8 +1721,47 @@ input[type="range"]:active::-webkit-slider-thumb {
   font-family: var(--sans); font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
   padding: 2px 8px; border-radius: 3px; background: var(--fg-10); color: var(--fg-80);
 }
-.prof-badge.is-adm { background: rgba(var(--p-rgb), 0.18); color: var(--p); border: 1px solid rgba(var(--p-rgb), 0.35); }
-.prof-badge.is-kp { background: rgba(72, 194, 139, 0.16); color: var(--green); border: 1px solid rgba(72, 194, 139, 0.35); }
+.prof-badge.is-adm {
+  background: rgba(var(--p-rgb), 0.14);
+  color: var(--p);
+  border: 0;
+  border-left: 2px solid var(--p);
+  border-radius: 2px;
+  padding: 2px 7px;
+}
+.pr-kp-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  margin-bottom: 1px;
+}
+.pr-kp-row.is-compact { margin-top: 4px; }
+.pr-kp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  color: #F6D38B;
+  text-shadow: 0 0 12px rgba(246, 211, 139, 0.35);
+}
+.pr-kp-tag svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  stroke: none;
+  filter: drop-shadow(0 0 6px rgba(246, 211, 139, 0.55));
+}
+.pr-kp-exp {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.44);
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
 
 .pr-kpi-strip {
   display: grid;

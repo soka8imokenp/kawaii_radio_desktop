@@ -2181,6 +2181,7 @@ function openUserCardModal(u) {
   const card = u.card || {};
   const nowTrack = card.now ? tracks.get(card.now) : null;
   const roleTag = u.owner ? '<span class="prof-badge is-adm">OWNER</span>' : (u.admin ? '<span class="prof-badge is-adm">ADMIN</span>' : '');
+  const hasUserKp = !!(acc?.kawaii_pass || acc?.kawaiiPass || acc?.kawaii_pass_until || acc?.kpUntil || u.kawaii_pass || u.kp);
   const statusTxt = u.online ? (u.live ? 'Onlayn · Efirda' : 'Onlayn') : 'Oflayn';
 
   openModal(`
@@ -2191,6 +2192,7 @@ function openUserCardModal(u) {
           <span style="font-family:var(--display);font-size:17px;font-weight:700">${esc(u.name || 'Mehmon')}</span>
           ${roleTag}
         </div>
+        ${hasUserKp ? `<div class="pr-kp-row is-compact"><span class="pr-kp-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg><span>KAWAII PASS</span></span></div>` : ''}
         <div style="font-size:12px;color:var(--fg-50);margin-top:2px">
           ${acc?.username ? '@' + esc(acc.username) + ' · ' : ''}<span style="color:${u.online ? 'var(--green)' : 'var(--fg-50)'}">${statusTxt}</span>
         </div>
@@ -2757,8 +2759,14 @@ async function renderProfile(skipFetch = false) {
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <h2 class="pr-name">${esc(displayName)}</h2>
             ${pub?.is_admin ? '<span class="prof-badge is-adm">ADMIN</span>' : ''}
-            ${(hasKp() || kpUntil) ? `<span class="prof-badge is-kp">KAWAII PASS${kpUntil ? ' · ' + kpUntil + ' gacha' : ''}</span>` : ''}
           </div>
+          ${(hasKp() || kpUntil) ? `<div class="pr-kp-row">
+            <span class="pr-kp-tag">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg>
+              <span>KAWAII PASS</span>
+            </span>
+            ${kpUntil ? `<span class="pr-kp-exp">${esc(kpUntil)} gacha</span>` : ''}
+          </div>` : ''}
           <div class="pr-meta">
             ${a ? '@' + esc(a.username || '') + (joinedAt ? ` · Aʼzo: ${joinedAt}` : '') : 'Kawaii ID orqali kiring — sevimlilar va pleylistlar hamma qurilmada saqlanadi'}
           </div>
