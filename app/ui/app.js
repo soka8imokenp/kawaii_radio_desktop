@@ -242,7 +242,7 @@ function toggleZen() {
 $('#btnZen')?.addEventListener('click', toggleZen);
 
 function syncPaneInfoClass() {
-  document.body.classList.toggle('is-pane-info', S.view === 'efir' && S.rightPane === 'info' && !S.karaoke && !S.focus);
+  document.body.classList.toggle('is-pane-info', S.view === 'efir' && (S.rightPane === 'info' || S.rightPane === 'chat') && !S.karaoke && !S.focus);
 }
 
 function toggleFocus(want) {
@@ -2087,26 +2087,51 @@ const INKS = ['#ffcf7a', '#7fe9ff', '#ff9fd8', '#9dff9a', '#c8b0ff', '#ffa98a'];
 function nameInk(n) { let h = 0; for (const c of String(n || '')) h = (h * 31 + c.codePointAt(0)) >>> 0; return INKS[h % INKS.length]; }
 
 const stickers = new Map();
+function setStickersOpen(open) {
+  const tray = $('#chStickers');
+  const btn = $('#chStickerBtn');
+  if (!tray) return;
+  tray.hidden = !open;
+  btn?.classList.toggle('is-on', !!open);
+}
+
 async function loadStickers() {
   try {
     const j = await (await fetch(API + '/files/stickers/pack.json')).json();
-    for (const st of j.stickers || []) stickers.set(st.id, st.file);
+    const list = j.stickers || [];
+    for (const st of list) stickers.set(st.id, st.file);
     const tray = $('#chStickers');
-    tray.innerHTML = (j.stickers || []).map((st) => {
+    const itemsHtml = list.map((st) => {
       const f = absUrl(st.file);
       const media = /\.(webm|mp4)$/.test(f)
         ? `<video src="${f}" autoplay loop muted playsinline></video>`
         : `<img src="${f}" alt="">`;
       return `<button type="button" class="ch-stk-btn" data-st="${esc(st.id)}">${media}</button>`;
     }).join('');
+    tray.innerHTML = `
+      <div class="ch-stk-head">
+        <span class="ch-stk-title">STIKERLAR</span>
+        <span class="ch-stk-cnt">${list.length} ta</span>
+        <button type="button" class="ch-stk-close" id="chStkClose" title="Yopish">×</button>
+      </div>
+      <div class="ch-stk-grid">${itemsHtml}</div>
+    `;
+    $('#chStkClose', tray)?.addEventListener('click', () => setStickersOpen(false));
     $$('.ch-stk-btn', tray).forEach((b) => {
       b.addEventListener('click', () => {
         sendChat({ kind: 'sticker', body: b.dataset.st });
-        tray.hidden = true;
+        setStickersOpen(false);
       });
     });
   } catch {}
 }
+
+document.addEventListener('mousedown', (e) => {
+  const tray = $('#chStickers');
+  if (tray && !tray.hidden && !e.target.closest('#chStickers, #chStickerBtn')) {
+    setStickersOpen(false);
+  }
+});
 
 let replyTo = null;
 const msgMap = new Map();
@@ -2124,9 +2149,8 @@ function updateChatAuthUI() {
   if (form) form.hidden = !authed;
   if (gate) gate.hidden = authed;
   if (!authed) {
-    const stk = $('#chStickers');
+    setStickersOpen(false);
     const rep = $('#chReply');
-    if (stk) stk.hidden = true;
     if (rep) rep.hidden = true;
     replyTo = null;
   }
@@ -2234,8 +2258,13 @@ function msgHtml(m) {
   const canDel = !!(isMe || kid.you?.admin || kid.you?.owner);
   const canPin = !!(kid.you?.admin || kid.you?.owner);
   const isSticker = m.kind === 'sticker';
-  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}" data-uid="${esc(m.uid || '')}">
-    <div class="ch-av" style="${av ? `background-image:url('${av}')` : ''}" data-who="${esc(m.uid || '')}"></div>
+  const ini = esc((m.name || '?').trim().charAt(0).toUpperCase());
+  const avHtml = av
+    ? `<div class="ch-av" style="background-image:url('${av}')" data-who="${esc(m.uid || '')}"></div>`
+    : `<div class="ch-av" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${ini}</div>`;
+  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}" data-uid="${esc(m.uid || '')}" data-ts="${Number(m.ts || 0)}" data-rep-flag="${rep ? '1' : '0'}">
+    <span class="ch-cont-ts">${time}</span>
+    ${avHtml}
     <div class="ch-bd ${isSticker ? 'is-sticker' : ''}">
       <div class="ch-meta">
         <span class="ch-name" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${esc(m.name)}</span>
@@ -2247,11 +2276,23 @@ function msgHtml(m) {
     </div>
     <div class="ch-hover">
       ${QUICK_REACT.map((em) => `<button type="button" data-qrx="${em}">${em}</button>`).join('')}
-      <button type="button" data-rep="1" title="Javob">↩</button>
-      ${canPin ? `<button type="button" data-pin="1" title="Qadash">📌</button>` : ''}
-      ${canDel ? `<button type="button" data-del="1" title="Oʻchirish">🗑</button>` : ''}
+      <button type="button" data-rep="1" title="Javob"><svg viewBox="0 0 24 24" width="13" height="13"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>
+      ${canPin ? `<button type="button" data-pin="1" title="Qadash"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>` : ''}
+      ${canDel ? `<button type="button" data-del="1" title="Oʻchirish"><svg viewBox="0 0 24 24" width="13" height="13"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
     </div>
   </div>`;
+}
+
+function groupChatMsgs() {
+  const rows = $$('.ch-msg', $('#chMsgs'));
+  let prev = null;
+  for (const row of rows) {
+    const sameUid = prev && row.dataset.uid && row.dataset.uid === prev.dataset.uid;
+    const noRep = row.dataset.repFlag !== '1';
+    const dt = prev ? Math.abs(Number(row.dataset.ts || 0) - Number(prev.dataset.ts || 0)) : Infinity;
+    row.classList.toggle('is-cont', !!(sameUid && noRep && dt < 300000));
+    prev = row;
+  }
 }
 
 function scrollChatBottom() {
@@ -2265,6 +2306,7 @@ function addMsgs(list, replace = false) {
   if (replace) { box.innerHTML = ''; msgMap.clear(); }
   const atEnd = replace || box.scrollHeight - box.scrollTop - box.clientHeight < 70;
   box.insertAdjacentHTML('beforeend', list.map(msgHtml).join(''));
+  groupChatMsgs();
   if (atEnd) scrollChatBottom();
   else $('#chToBottom').hidden = false;
 }
@@ -2313,9 +2355,10 @@ $('#chMsgs').addEventListener('click', (e) => {
 $('#chReplyCancel').addEventListener('click', () => { replyTo = null; $('#chReply').hidden = true; });
 $('#chStickerBtn').addEventListener('click', () => {
   if (!kid.acc) { kidLogin(); return; }
-  $('#chStickers').hidden = !$('#chStickers').hidden;
+  setStickersOpen($('#chStickers').hidden);
 });
 $('#chInput').addEventListener('input', () => {
+  $('#chForm')?.classList.toggle('has-text', !!$('#chInput').value.trim());
   if (!kid.acc || !chatWs || chatWs.readyState !== 1) return;
   const now = Date.now();
   if (now - lastTypingSent > 2500) {
@@ -2339,6 +2382,7 @@ $('#chForm').addEventListener('submit', (e) => {
   if (!txt) return;
   sendChat({ kind: 'text', body: txt });
   inp.value = '';
+  $('#chForm')?.classList.remove('has-text');
 });
 
 let chatWs = null;
@@ -2395,11 +2439,13 @@ function connectChat() {
     } else if (m.type === 'deleted') {
       $(`.ch-msg[data-id="${m.id}"]`)?.remove();
       msgMap.delete(Number(m.id));
+      groupChatMsgs();
     } else if (m.type === 'purged') {
       $$(`.ch-msg[data-uid="${m.uid}"]`).forEach((el) => {
         msgMap.delete(Number(el.dataset.id));
         el.remove();
       });
+      groupChatMsgs();
     } else if (m.type === 'face') {
       for (const [mid, msg] of msgMap.entries()) {
         if (msg.uid === m.uid) {
@@ -2409,6 +2455,7 @@ function connectChat() {
           if (el) el.outerHTML = msgHtml(msg);
         }
       }
+      groupChatMsgs();
     } else if (m.type === 'cleared') {
       $('#chMsgs').innerHTML = '';
       msgMap.clear();
@@ -2420,6 +2467,7 @@ function connectChat() {
         msg.reactions = m.reactions;
         const el = $(`.ch-msg[data-id="${m.id}"]`);
         if (el) el.outerHTML = msgHtml(msg);
+        groupChatMsgs();
       }
     } else if (m.type === 'user') {
       if (!awaitingWhoisUid || m.uid === awaitingWhoisUid) {
@@ -3256,7 +3304,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'F11') { e.preventDefault(); invoke('window_action', { action: 'fullscreen' }); return; }
-  if (e.key === 'Escape') { closeModal(); if (S.focus) toggleFocus(false); if (S.karaoke) toggleKaraoke(false); if (S.view !== 'efir') switchView('efir'); return; }
+  if (e.key === 'Escape') { closeModal(); setStickersOpen(false); if (S.focus) toggleFocus(false); if (S.karaoke) toggleKaraoke(false); if (S.view !== 'efir') switchView('efir'); return; }
   if (inInput) return;
 
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }

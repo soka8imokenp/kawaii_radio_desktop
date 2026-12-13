@@ -239,20 +239,22 @@
     </div>
     <div class="ch-msgs" id="chMsgs"></div>
     <div class="ch-typing" id="chTyping" hidden></div>
-    <div class="ch-reply" id="chReply" hidden>
-      <span id="chReplyTxt"></span>
-      <button type="button" id="chReplyCancel">×</button>
+    <div class="ch-dock">
+      <div class="ch-stickers" id="chStickers" hidden></div>
+      <div class="ch-reply" id="chReply" hidden>
+        <span id="chReplyTxt"></span>
+        <button type="button" id="chReplyCancel" title="Bekor qilish">×</button>
+      </div>
+      <form class="ch-form" id="chForm">
+        <button type="button" class="ch-ico" id="chStickerBtn" title="Stikerlar">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+        </button>
+        <input type="text" id="chInput" placeholder="Efirga xabar yozing…" maxlength="300" autocomplete="off">
+        <button type="submit" class="ch-send" title="Yuborish">
+          <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </form>
     </div>
-    <div class="ch-stickers" id="chStickers" hidden></div>
-    <form class="ch-form" id="chForm">
-      <button type="button" class="ch-ico" id="chStickerBtn" title="Stikerlar">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
-      </button>
-      <input type="text" id="chInput" placeholder="Xabar yozing…" maxlength="300" autocomplete="off">
-      <button type="submit" class="ch-send" title="Yuborish">
-        <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-      </button>
-    </form>
     <div class="ch-guest" id="chGuestGate" hidden>
       <span>Chatda yozish uchun Kawaii ID bilan kiring</span>
       <button type="button" class="btn-primary ch-guest-btn" id="chGuestLogin">Kirish</button>
