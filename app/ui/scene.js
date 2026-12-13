@@ -16,11 +16,6 @@ window.KawaiiScene = (() => {
   let t = 8;
   let lastDraw = 0;
 
-  const SCENE_NUM = {
-    kamakura: 0, cat: 1, sakura: 2, lane: 3, walk: 4, rush: 5, city: 6,
-    drive: 7, river: 8, miku_live: 9, miku: 10, teto: 11, castle: 12,
-    kyoto: 13, japan: 14, tokyo: 15, custom: 16,
-  };
   const VIDEO_SCENES = {
     cat: 'assets/scene-cat-anim.mp4',
     sakura: 'assets/scene-sakura-anim.mp4',
@@ -32,6 +27,16 @@ window.KawaiiScene = (() => {
     river: 'assets/scene-kyoto-anim.mp4',
     miku_live: 'assets/scene-miku-live.mp4',
   };
+  const MIKU_STATIC = new Set(['miku', 'miku2', 'miku3', 'miku4']);
+  const TETO_STATIC = new Set(['teto1', 'teto2']);
+
+  function sceneShaderType(id) {
+    if (id === 'kamakura') return 0.0;
+    if (VIDEO_SCENES[id] || (id === 'custom' && customIsVideo)) return 1.0;
+    if (MIKU_STATIC.has(id)) return 2.0;
+    if (TETO_STATIC.has(id)) return 3.0;
+    return 4.0;
+  }
 
   if (!gl) {
     const ctx2 = cv.getContext('2d');
@@ -137,8 +142,8 @@ window.KawaiiScene = (() => {
     }
 
     vec3 sampleScene(vec2 uv) {
-      // Subtle 2.2% camera breathing on static scenes
-      if (uSceneId < 0.5 || uSceneId > 9.5) {
+      // Subtle 2.2% camera breathing on Kamakura & static scenes (not video loops)
+      if (uSceneId < 0.5 || uSceneId > 1.5) {
         float breath = 1.0 - 0.022 * (0.5 + 0.5 * sin(uTime * 0.38));
         uv = (uv - 0.5) * breath + 0.5;
       }
@@ -197,11 +202,11 @@ window.KawaiiScene = (() => {
         vec3 c0 = texture2D(uTexSingle, suv).rgb;
 
         // Color-masked hair wave animation with face protection
-        if (uSceneId > 9.5 && uSceneId < 10.5) {
+        if (uSceneId > 1.5 && uSceneId < 2.5) {
           float hairMask = smoothstep(0.06, 0.24, c0.b - c0.r) * smoothstep(0.18, 0.50, c0.b);
           float faceProt = smoothstep(0.15, 0.30, length((uv - vec2(0.50, 0.50)) * vec2(1.4, 1.0)));
           suv.x += 0.0045 * sin(uTime * 1.9 - uv.y * 14.0) * hairMask * faceProt;
-        } else if (uSceneId > 10.5 && uSceneId < 11.5) {
+        } else if (uSceneId > 2.5 && uSceneId < 3.5) {
           float hairMask = smoothstep(0.14, 0.34, c0.r - c0.g) * smoothstep(0.24, 0.55, c0.r);
           float faceProt = smoothstep(0.14, 0.28, length((uv - vec2(0.45, 0.44)) * vec2(1.4, 1.0)));
           suv.x += 0.0045 * sin(uTime * 2.1 - uv.y * 15.0) * hairMask * faceProt;
@@ -209,19 +214,15 @@ window.KawaiiScene = (() => {
 
         col = texture2D(uTexSingle, suv).rgb;
 
-        // Gentle time-of-day grading
-        vec3 dayTint = vec3(1.06, 1.05, 1.04);
-        vec3 sunTint = vec3(1.08, 0.96, 0.90);
-        float isNightNative = (step(0.5, uSceneId) * step(uSceneId, 1.5))
-          + (step(2.5, uSceneId) * step(uSceneId, 7.5))
-          + (step(8.5, uSceneId) * step(uSceneId, 10.5))
-          + (step(11.5, uSceneId) * step(uSceneId, 15.5));
-        vec3 nightTint = mix(vec3(0.78, 0.82, 0.96), vec3(0.96, 0.98, 1.04), isNightNative);
+        // Gentle time-of-day grading (keep anime/night art vivid)
+        vec3 dayTint = vec3(1.05, 1.04, 1.03);
+        vec3 sunTint = vec3(1.06, 0.97, 0.92);
+        vec3 nightTint = mix(vec3(0.92, 0.94, 1.02), vec3(0.96, 0.98, 1.04), step(1.5, uSceneId) * step(uSceneId, 3.5));
         col *= (dayTint * uWeights.x + sunTint * uWeights.y + nightTint * uWeights.z);
 
-        // Theme-specific ambient GPU particles only on static scenes (when not snowing)
+        // Theme-specific ambient GPU particles only on Miku/Teto static scenes (when not snowing)
         if (uWeather.y < 0.5) {
-          if (uSceneId > 9.5 && uSceneId < 10.5) {
+          if (uSceneId > 1.5 && uSceneId < 2.5) {
             // Hatsune Miku: 12 rising turquoise & magenta sparkles + subtle breathing pulse
             float pulse = 0.96 + 0.06 * sin(uTime * 1.4);
             col *= pulse;
@@ -233,7 +234,7 @@ window.KawaiiScene = (() => {
               vec3 hCol = mod(fk, 2.0) < 0.5 ? vec3(0.22, 0.92, 0.88) : vec3(1.0, 0.34, 0.74);
               col += hCol * exp(-dl * 110.0) * 0.65;
             }
-          } else if (uSceneId > 10.5 && uSceneId < 11.5) {
+          } else if (uSceneId > 2.5 && uSceneId < 3.5) {
             // Kasane Teto: 12 rising crimson-ruby & pink sparkles + gentle pulse
             float pulse = 0.96 + 0.05 * sin(uTime * 1.6);
             col *= pulse;
@@ -244,16 +245,6 @@ window.KawaiiScene = (() => {
               float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
               vec3 tCol = mod(fk, 2.0) < 0.5 ? vec3(1.0, 0.24, 0.42) : vec3(1.0, 0.58, 0.72);
               col += tCol * exp(-dl * 110.0) * 0.58;
-            }
-          } else if (uSceneId > 12.5 && uSceneId < 15.5) {
-            // Kyoto / Japan / Tokyo: 10 soft warm amber & cyan bokeh motes
-            for (int k = 0; k < 10; k++) {
-              float fk = float(k);
-              float px = fract(hash(vec2(fk, 31.0)) + sin(uTime * 0.3 + fk) * 0.03);
-              float py = fract(hash(vec2(fk, 32.0)) - uTime * (0.012 + hash(vec2(fk, 33.0)) * 0.01));
-              float dl = length((uv - vec2(px, py)) * vec2(1.77, 1.0));
-              vec3 bCol = mod(fk, 2.0) < 0.5 ? vec3(1.0, 0.68, 0.28) : vec3(0.25, 0.90, 1.0);
-              col += bCol * exp(-dl * 85.0) * 0.38;
             }
           }
         }
@@ -347,7 +338,7 @@ window.KawaiiScene = (() => {
           }
         }
         // Musical notes ♪ ♫ on Miku / Teto scenes
-        if (uSceneId > 8.5 && uSceneId < 11.5 && luma > 0.25 && luma < 0.78) {
+        if (uSceneId > 1.5 && uSceneId < 3.5 && luma > 0.25 && luma < 0.78) {
           float noteH = hash(vec2(cellIdx.x, floor(cellIdx.y + uTime * 1.4)));
           if (noteH > 0.988) {
             idx = 20.0 + step(0.5, fract(noteH * 53.0));
@@ -634,7 +625,7 @@ window.KawaiiScene = (() => {
     gl.uniform1f(uCloudy, wCloudy);
     gl.uniform1f(uTime, t);
     gl.uniform1f(uRenderMode, renderStyle === 'ascii' ? 2.0 : renderStyle === 'dots' ? 1.0 : 0.0);
-    gl.uniform1f(uSceneId, SCENE_NUM[sceneId] || 0);
+    gl.uniform1f(uSceneId, sceneShaderType(sceneId));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -670,7 +661,9 @@ window.KawaiiScene = (() => {
     },
     setScene(id) {
       if (id === 'cyber') id = 'miku';
-      sceneId = SCENE_NUM[id] != null ? id : 'kamakura';
+      else if (id === 'teto') id = 'teto1';
+      else if (id === 'castle' || id === 'kyoto' || id === 'japan' || id === 'tokyo') id = 'jp-village';
+      sceneId = id ? String(id) : 'kamakura';
       ensureSceneTex(sceneId);
       syncVideoPlayback();
       if (mode !== 'clouds' && mode !== 'off') render(performance.now(), true);

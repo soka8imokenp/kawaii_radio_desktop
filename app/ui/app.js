@@ -34,10 +34,18 @@ if (!localStorage.getItem('kr2.migrated')) {
   localStorage.setItem('kr2.migrated', '1');
 }
 
+function normalizeSceneId(id) {
+  if (!id) return 'kamakura';
+  if (id === 'cyber') return 'miku';
+  if (id === 'teto') return 'teto1';
+  if (id === 'castle' || id === 'kyoto' || id === 'japan' || id === 'tokyo') return 'jp-village';
+  return id;
+}
+
 const S = {
   theme: store.get('theme', 'dark'),
   accent: store.get('accent', 'radio'),
-  sceneTheme: store.get('sceneTheme', 'kamakura') === 'cyber' ? 'miku' : store.get('sceneTheme', 'kamakura'),
+  sceneTheme: normalizeSceneId(store.get('sceneTheme', 'kamakura')),
   sceneFilter: 'all',
   customSceneImg: store.get('customSceneImg', ''),
   customVideoUrl: '',
@@ -88,22 +96,60 @@ function currentAccent() {
 }
 
 const SCENE_THEMES = [
-  ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp', false],
-  ['cat', 'Yulduzli tun', 'Jonli piksel-art · Mushuk', 'assets/scene-cat-anim.webp', true],
-  ['sakura', 'Sakura Poyezd', 'Jonli piksel-art · Poyezd', 'assets/scene-sakura.webp', true],
-  ['lane', 'Tokio koʻchasi', 'Jonli poyezd · Waneella', 'assets/scene-pink-lane.webp', true],
-  ['walk', 'Qorli Kiber', 'Jonli piksel · Kirokaze', 'assets/scene-night-walk.webp', true],
-  ['rush', 'Tungi trassa', 'Jonli anime mashina', 'assets/scene-night-drive.webp', true],
-  ['city', 'Megapolis', 'Jonli poyezdlar · Quyosh', 'assets/scene-pixel-city.webp', true],
-  ['drive', 'Kiber Yoʻl', 'Jonli neon shahar', 'assets/scene-cyber-drive.webp', true],
-  ['river', 'Kioto Uyi', 'Jonli daryo va daraxtlar', 'assets/scene-kyoto-anim.webp', true],
-  ['miku_live', 'Miku Live', 'Jonli vokaloid sahna', 'assets/scene-miku-live.webp', true],
-  ['miku', 'Hatsune Miku', 'Neon vokaloid · MikuPic', 'assets/scene-miku.webp', false],
-  ['teto', 'Kasane Teto', 'Vokaloid · Ruby', 'assets/scene-teto.webp', false],
-  ['castle', 'Howl Qalʼasi', 'Studio Ghibli · Qalʼa', 'assets/scene-castle.webp', false],
-  ['kyoto', 'Kioto koʻchasi', 'Qorli anʼanaviy koʻcha', 'assets/scene-kyoto.webp', false],
-  ['japan', 'Yaponiya tomlari', 'Binafsha anime shahar', 'assets/scene-japan.webp', false],
-  ['tokyo', 'Tungi Tokio', 'Tungi megapolis', 'assets/scene-tokyo.webp', false],
+  // Animated (9)
+  ['cat', 'Yulduzli tun', 'Jonli piksel-art · Mushuk', 'assets/scene-cat-anim.webp', true, 'anim'],
+  ['sakura', 'Sakura Poyezd', 'Jonli piksel-art · Poyezd', 'assets/scene-sakura.webp', true, 'anim'],
+  ['lane', 'Tokio koʻchasi', 'Jonli poyezd · Waneella', 'assets/scene-pink-lane.webp', true, 'anim'],
+  ['walk', 'Qorli Kiber', 'Jonli piksel · Kirokaze', 'assets/scene-night-walk.webp', true, 'anim'],
+  ['rush', 'Tungi trassa', 'Jonli anime mashina', 'assets/scene-night-drive.webp', true, 'anim'],
+  ['city', 'Megapolis', 'Jonli poyezdlar · Quyosh', 'assets/scene-pixel-city.webp', true, 'anim'],
+  ['drive', 'Kiber Yoʻl', 'Jonli neon shahar', 'assets/scene-cyber-drive.webp', true, 'anim'],
+  ['river', 'Kioto Uyi', 'Jonli daryo va daraxtlar', 'assets/scene-kyoto-anim.webp', true, 'anim'],
+  ['miku_live', 'Miku Live', 'Jonli vokaloid sahna', 'assets/scene-miku-live.webp', true, 'anim'],
+
+  // Vocaloid & J-Pop (10)
+  ['miku', 'Hatsune Miku #1', 'Neon vokaloid · MikuPic', 'assets/scene-miku.webp', false, 'vocaloid'],
+  ['miku2', 'Hatsune Miku #2', 'Kiber vokaloid · Wallhaven', 'assets/scene-miku2.webp', false, 'vocaloid'],
+  ['miku3', 'Hatsune Miku #3', 'Ultra HD · Wallhaven', 'assets/scene-miku3.webp', false, 'vocaloid'],
+  ['miku4', 'Hatsune Miku #4', 'Anime sahna · Wallhaven', 'assets/scene-miku4.webp', false, 'vocaloid'],
+  ['teto1', 'Kasane Teto #1', 'Vokaloid · Ruby', 'assets/scene-teto1.webp', false, 'vocaloid'],
+  ['teto2', 'Kasane Teto #2', 'Vokaloid · Wallhaven', 'assets/scene-teto2.webp', false, 'vocaloid'],
+  ['ado', 'Ado · Uta', 'One Piece Film Red', 'assets/scene-ado.webp', false, 'vocaloid'],
+  ['yorushika', 'Yorushika', 'J-Pop · Musiqiy art', 'assets/scene-yorushika.webp', false, 'vocaloid'],
+  ['yoasobi', 'YOASOBI', 'J-Pop · Neon art', 'assets/scene-yoasobi.webp', false, 'vocaloid'],
+
+  // Yaponiya & Manzaralar (8)
+  ['kamakura', 'Kamakura', 'Dengiz va poyezd · 3 vaqt', 'assets/scene-sunset.webp', false, 'japan'],
+  ['jp-village', 'Yaponiya qishlogʻi', 'Tinch qishloq manzarasi', 'assets/scene-jp-village.webp', false, 'japan'],
+  ['jp-shrine', 'Shom ibodatxonasi', 'Qadimiy ibodatxona', 'assets/scene-jp-shrine.webp', false, 'japan'],
+  ['jp-torii', 'Sakura va Torii', 'Gullar va darvoza', 'assets/scene-jp-torii.webp', false, 'japan'],
+  ['jp-train', 'Yapon poyezdi', 'Bekat va poyezd', 'assets/scene-jp-train.webp', false, 'japan'],
+  ['jp-night', 'Tungi koʻcha', 'Yaponiya chiroqlari', 'assets/scene-jp-night.webp', false, 'japan'],
+  ['yourname', 'Your Name', 'Kimi no Na wa · Osmon', 'assets/scene-yourname.webp', false, 'japan'],
+  ['shinkai', 'Makoto Shinkai', 'Bulutlar va quyosh botishi', 'assets/scene-shinkai.webp', false, 'japan'],
+
+  // Popular Anime (20)
+  ['bocchi1', 'Bocchi the Rock! #1', 'Kessoku Band', 'assets/scene-bocchi1.webp', false, 'anime'],
+  ['bocchi2', 'Bocchi the Rock! #2', 'Kessoku Band · Sahna', 'assets/scene-bocchi2.webp', false, 'anime'],
+  ['hitori', 'Hitori Gotoh', 'Bocchi · Gitara', 'assets/scene-hitori.webp', false, 'anime'],
+  ['jjk1', 'Jujutsu Kaisen #1', 'Gojo & Sukuna', 'assets/scene-jjk1.webp', false, 'anime'],
+  ['jjk2', 'Jujutsu Kaisen #2', 'JJK · Jangovar art', 'assets/scene-jjk2.webp', false, 'anime'],
+  ['aot1', 'Attack on Titan #1', 'Shingeki no Kyojin', 'assets/scene-aot1.webp', false, 'anime'],
+  ['aot2', 'Attack on Titan · Levi', 'Levi Ackerman', 'assets/scene-aot2.webp', false, 'anime'],
+  ['fma', 'Fullmetal Alchemist', 'Brotherhood', 'assets/scene-fma.webp', false, 'anime'],
+  ['frieren', 'Frieren', 'Beyond Journey’s End', 'assets/scene-frieren.webp', false, 'anime'],
+  ['csm', 'Chainsaw Man', 'Makima / Denji', 'assets/scene-csm.webp', false, 'anime'],
+  ['edgerunners', 'Edgerunners', 'Cyberpunk · Lucy & David', 'assets/scene-edgerunners.webp', false, 'anime'],
+  ['eva', 'Evangelion', 'Neon Genesis', 'assets/scene-eva.webp', false, 'anime'],
+  ['kny', 'Demon Slayer', 'Kimetsu no Yaiba', 'assets/scene-kny.webp', false, 'anime'],
+  ['sololeveling', 'Solo Leveling', 'Sung Jin-Woo', 'assets/scene-sololeveling.webp', false, 'anime'],
+  ['onepiece', 'One Piece', 'Straw Hat Crew', 'assets/scene-onepiece.webp', false, 'anime'],
+  ['naruto', 'Naruto Shippuden', 'Konoha · Shinobi', 'assets/scene-naruto.webp', false, 'anime'],
+  ['vinland', 'Vinland Saga', 'Thorfinn', 'assets/scene-vinland.webp', false, 'anime'],
+  ['berserk', 'Berserk', 'Guts · Eclipse', 'assets/scene-berserk.webp', false, 'anime'],
+  ['codegeass', 'Code Geass', 'Lelouch vi Britannia', 'assets/scene-codegeass.webp', false, 'anime'],
+  ['oshinoko', 'Oshi no Ko', 'Ai Hoshino', 'assets/scene-oshinoko.webp', false, 'anime'],
+  ['dandadan', 'Dandadan', 'Momo & Okarun', 'assets/scene-dandadan.webp', false, 'anime'],
 ];
 
 const SCENE_MODES = [
@@ -1796,8 +1842,8 @@ function renderSettings() {
     ? `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`
     : 'Joylashuv aniqlanmoqda…';
 
-  const shownScenes = SCENE_THEMES.filter(([, , , , isAnim]) => (
-    S.sceneFilter === 'all' || (S.sceneFilter === 'anim' ? isAnim : !isAnim)
+  const shownScenes = SCENE_THEMES.filter(([, , , , isAnim, cat]) => (
+    S.sceneFilter === 'all' || (S.sceneFilter === 'anim' ? isAnim : cat === S.sceneFilter)
   ));
 
   root.innerHTML = `
@@ -1836,7 +1882,7 @@ function renderSettings() {
             <div class="set-d">Jonli piksel-art animatsiyalar, vokaloidlar va anime manzaralari</div>
           </div>
           <div class="set-tabs">
-            ${[['all', 'Barchasi'], ['anim', 'Jonli (ANIM)'], ['static', 'Statik']].map(([k, lbl]) => `
+            ${[['all', 'Barchasi'], ['anim', 'Jonli (ANIM)'], ['anime', 'Anime'], ['japan', 'Yaponiya'], ['vocaloid', 'Vokaloid & J-Pop']].map(([k, lbl]) => `
               <button type="button" class="f-pill ${S.sceneFilter === k ? 'is-on' : ''}" data-sf="${k}">${lbl}</button>
             `).join('')}
           </div>
