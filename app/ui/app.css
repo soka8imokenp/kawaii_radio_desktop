@@ -170,7 +170,19 @@ body.is-overlay .scrim-base {
   gap: 8px;
   padding: 4px 0;
 }
-.tb-logo { width: 20px; height: 20px; color: var(--fg); }
+.tb-logo {
+  width: 19px;
+  height: 22px;
+  color: var(--p);
+  fill: currentColor;
+  stroke: none;
+  filter: drop-shadow(0 0 6px rgba(var(--p-rgb), 0.42));
+  flex-shrink: 0;
+}
+.tb-logo path {
+  fill: currentColor;
+  stroke: none;
+}
 .tb-name {
   font-family: var(--display);
   font-size: 12px;
