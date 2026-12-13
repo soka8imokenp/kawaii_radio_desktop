@@ -1021,6 +1021,47 @@ input[type="range"]:active::-webkit-slider-thumb {
 .mono-time.sm { font-size: 10.5px; width: 34px; }
 .pixel-bar { flex: 1; width: 0; min-width: 0; height: 10px; }
 
+/* Compact / Half-Screen Split Responsive Deck */
+@media (max-width: 1180px) {
+  body:not(.is-focus):not(.is-karaoke) .hud-right {
+    width: clamp(295px, 34vw, 355px);
+  }
+  body:not(.is-focus):not(.is-karaoke) .hud-left {
+    max-width: calc(100vw - clamp(295px, 34vw, 355px) - 72px);
+  }
+  body:not(.is-focus):not(.is-karaoke) .hud-deck {
+    gap: 16px;
+    align-items: center;
+  }
+  body:not(.is-focus):not(.is-karaoke) .disc-wrap {
+    width: clamp(200px, 24vw, 270px);
+    height: clamp(200px, 24vw, 270px);
+  }
+  body:not(.is-focus):not(.is-karaoke) .deck-info {
+    padding-bottom: 6px;
+    gap: 8px;
+  }
+  body:not(.is-focus):not(.is-karaoke) .track-row { order: 1; }
+  body:not(.is-focus):not(.is-karaoke) .deck-controls { display: contents; }
+  body:not(.is-focus):not(.is-karaoke) .ctrl-main { order: 2; }
+  body:not(.is-focus):not(.is-karaoke) .progress-row { order: 3; }
+  body:not(.is-focus):not(.is-karaoke) .vol-wrap {
+    order: 4;
+    margin-left: 0;
+    margin-top: 2px;
+    width: 100%;
+  }
+  body:not(.is-focus):not(.is-karaoke) .vol-meter {
+    flex: 1;
+    max-width: 150px;
+    width: auto;
+  }
+}
+@media (max-width: 1040px) {
+  body.is-karaoke #langBtn .lang-lbl { display: none; }
+  body.is-karaoke #langBtn { padding-right: 10px; }
+}
+
 /* ───────────── Right-Side Borderless Editorial Stage */
 .hud-right {
   width: clamp(330px, 30vw, 430px);
