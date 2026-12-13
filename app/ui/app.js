@@ -1353,8 +1353,8 @@ async function renderLibrary() {
           <div class="pg-sub">${artistsList.length} ta ijrochi</div>
         </div>
       </div>
-      <div class="search-bar">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <div class="srch-hero" style="margin-bottom:16px">
+        <svg class="srch-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="text" id="arSearchInp" placeholder="Ijrochi qidirish…" value="${esc(S.allArtistsQ)}">
       </div>
       <div class="ar-grid" id="arAllGrid"></div>
@@ -1697,28 +1697,24 @@ function renderSearch() {
   const root = $('#searchRoot');
   if (!$('#srchInp', root)) {
     root.innerHTML = `
-      <div class="pg-head">
-        <div>
-          <h2 class="pg-title">Qidiruv</h2>
-          <div class="pg-sub">${tracks.size} ta qoʻshiq · ${artistsList.length} ta ijrochi</div>
-        </div>
-      </div>
-      <div class="search-bar">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="text" id="srchInp" placeholder="Qoʻshiq, ijrochi yoki janr…" value="${esc(S.searchQ)}">
+      <div class="srch-hero">
+        <svg class="srch-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="text" id="srchInp" placeholder="Qoʻshiq, ijrochi yoki janr qidiring…" value="${esc(S.searchQ)}">
+        <span class="srch-cnt" id="srchCount"></span>
         <button type="button" class="search-clear" id="srchClear" title="Tozalash" ${S.searchQ ? '' : 'hidden'}>×</button>
       </div>
-      <div class="search-toolbar">
-        <div class="filter-pills" style="margin:0">
-          <button type="button" class="f-pill ${S.searchStation === 'all' ? 'is-on' : ''}" data-st="all">Barchasi</button>
-          <button type="button" class="f-pill ${S.searchStation === 'jpop' ? 'is-on' : ''}" data-st="jpop">J-POP FM</button>
-          <button type="button" class="f-pill ${S.searchStation === 'ost' ? 'is-on' : ''}" data-st="ost">OST FM</button>
-          <button type="button" class="f-pill ${S.searchStation === 'riot' ? 'is-on' : ''}" data-st="riot">RIOT FM</button>
+      <div class="srch-rail">
+        <div class="u-tabs" style="border-bottom:0">
+          <button type="button" class="u-tab ${S.searchStation === 'all' ? 'is-on' : ''}" data-st="all">Barchasi</button>
+          <button type="button" class="u-tab ${S.searchStation === 'jpop' ? 'is-on' : ''}" data-st="jpop">J-POP</button>
+          <button type="button" class="u-tab ${S.searchStation === 'ost' ? 'is-on' : ''}" data-st="ost">OST</button>
+          <button type="button" class="u-tab ${S.searchStation === 'riot' ? 'is-on' : ''}" data-st="riot">RIOT</button>
         </div>
-        <div class="filter-pills" style="margin:0">
-          <button type="button" class="f-pill ${S.searchSort === 'default' ? 'is-on' : ''}" data-sort="default">Standart</button>
-          <button type="button" class="f-pill ${S.searchSort === 'az' ? 'is-on' : ''}" data-sort="az">A–Z</button>
-          <button type="button" class="f-pill ${S.searchSort === 'dur' ? 'is-on' : ''}" data-sort="dur">Davomiylik</button>
+        <div class="srch-sort">
+          <span class="srch-sort-lbl">SARALASH</span>
+          <button type="button" class="srch-sort-btn ${S.searchSort === 'default' ? 'is-on' : ''}" data-sort="default">Standart</button>
+          <button type="button" class="srch-sort-btn ${S.searchSort === 'az' ? 'is-on' : ''}" data-sort="az">A–Z</button>
+          <button type="button" class="srch-sort-btn ${S.searchSort === 'dur' ? 'is-on' : ''}" data-sort="dur">Vaqt</button>
         </div>
       </div>
       <div id="srchRes"></div>
@@ -1739,15 +1735,15 @@ function renderSearch() {
       inp.focus();
       updateSearchResults();
     });
-    $$('.f-pill[data-st]', root).forEach((b) => b.addEventListener('click', () => {
+    $$('[data-st]', root).forEach((b) => b.addEventListener('click', () => {
       S.searchStation = b.dataset.st;
       S.searchLimit = 80;
-      $$('.f-pill[data-st]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.searchStation));
+      $$('[data-st]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.searchStation));
       updateSearchResults();
     }));
-    $$('.f-pill[data-sort]', root).forEach((b) => b.addEventListener('click', () => {
+    $$('[data-sort]', root).forEach((b) => b.addEventListener('click', () => {
       S.searchSort = b.dataset.sort;
-      $$('.f-pill[data-sort]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.sort === S.searchSort));
+      $$('[data-sort]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.sort === S.searchSort));
       updateSearchResults();
     }));
   }
@@ -1770,38 +1766,37 @@ function updateSearchResults() {
 
   const total = matched.length;
   const shown = matched.slice(0, S.searchLimit);
+  const cntEl = $('#srchCount');
+  if (cntEl) cntEl.textContent = `${total} ta`;
 
-  const arFound = q ? artistsList.filter((a) =>
-    a.name.toLowerCase().includes(q) || (a.aliases || []).some((al) => al.toLowerCase().includes(q))
-  ).slice(0, 14) : [];
+  let arStrip = [];
+  let arHeading = '';
+  if (q) {
+    arStrip = artistsList.filter((a) =>
+      a.name.toLowerCase().includes(q) || (a.aliases || []).some((al) => al.toLowerCase().includes(q))
+    ).slice(0, 14);
+    arHeading = `IJROCHILAR · ${arStrip.length}`;
+  } else if (artistsList.length) {
+    arStrip = [...artistsList]
+      .sort((a, b) => artistTracks(b).length - artistTracks(a).length)
+      .slice(0, 14);
+    arHeading = 'MASHHUR IJROCHILAR';
+  }
 
   let html = '';
-  if (!q && S.searchStation === 'all') {
-    const tags = ['YOASOBI', 'Ado', 'ZUTOMAYO', 'Yorushika', 'Bocchi', 'Arcane', 'OST'];
-    html += `<div class="filter-pills" style="margin:6px 0 14px">${tags.map((tag) => `<button type="button" class="f-pill" data-qtag="${tag}">${tag}</button>`).join('')}</div>`;
-  }
-  if (arFound.length) {
-    html += `<div class="sec-h">Ijrochilar (${arFound.length})</div><div class="ar-row">${arFound.map((a) => `
+  if (arStrip.length) {
+    html += `<div class="set-kicker" style="margin:18px 0 12px">${arHeading}</div><div class="ar-row">${arStrip.map((a) => `
       <div class="ar-bubble" data-ar="${esc(a.id)}">
         <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.thumb || a.photo || a.image)}')"></div>
         <div class="ar-name">${esc(a.name)}</div>
       </div>`).join('')}</div>`;
   }
-  html += `<div class="sec-h">Qoʻshiqlar (${total})</div><div class="song-list">${shown.length ? shown.map((t) => songRowHtml(t)).join('') : '<div class="empty-msg">Hech narsa topilmadi</div>'}</div>`;
+  html += `<div class="set-kicker" style="margin:20px 0 8px">QOʻSHIQLAR · ${total}</div><div class="song-list">${shown.length ? shown.map((t) => songRowHtml(t)).join('') : '<div class="empty-msg">Hech narsa topilmadi</div>'}</div>`;
   if (total > shown.length) {
     html += `<div style="display:flex;justify-content:center;margin-top:16px"><button type="button" class="btn-ghost" id="srchMoreBtn">Koʻproq koʻrsatish (${total - shown.length} ta qoldi)</button></div>`;
   }
   box.innerHTML = html;
 
-  $$('[data-qtag]', box).forEach((b) => b.addEventListener('click', () => {
-    S.searchQ = b.dataset.qtag;
-    S.searchLimit = 80;
-    const inp = $('#srchInp');
-    if (inp) inp.value = S.searchQ;
-    const clr = $('#srchClear');
-    if (clr) clr.hidden = false;
-    updateSearchResults();
-  }));
   $('#srchMoreBtn', box)?.addEventListener('click', () => {
     S.searchLimit += 100;
     updateSearchResults();
@@ -2722,6 +2717,15 @@ function renderSettings() {
           </div>
         </div>
         <div class="sc-gallery">
+          <button type="button" class="sc-tile ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
+            ${S.customVideoUrl
+              ? `<div class="sc-img is-add"><span class="sc-tag">VIDEO</span><span class="sc-chg" id="btnChangeCustom" title="Boshqa fayl yuklash">↻</span>▶</div>`
+              : S.customSceneImg
+                ? `<div class="sc-img" style="background-image:url('${S.customSceneImg}')"><span class="sc-chg" id="btnChangeCustom" title="Boshqa fayl yuklash">↻</span></div>`
+                : `<div class="sc-img is-add">+</div>`}
+            <div class="sc-name">Oʻz rasmingiz / video</div>
+            <div class="sc-sub">${S.customVideoUrl ? 'Video faqat shu seansda' : (S.customSceneImg ? 'Tanlangan fon' : 'Rasm yoki MP4/WebM')}</div>
+          </button>
           ${shownScenes.map(([id, name, sub, thumb, isAnim]) => `
             <button type="button" class="sc-tile ${S.sceneTheme === id ? 'is-on' : ''}" data-st="${id}">
               <div class="sc-img" style="background-image:url('${thumb}')">
@@ -2731,31 +2735,49 @@ function renderSettings() {
               <div class="sc-sub">${sub}</div>
             </button>
           `).join('')}
-          <button type="button" class="sc-tile ${S.sceneTheme === 'custom' ? 'is-on' : ''}" id="btnCustomScene">
-            ${S.customVideoUrl
-              ? `<div class="sc-img is-add"><span class="sc-tag">VIDEO</span>▶</div>`
-              : S.customSceneImg
-                ? `<div class="sc-img" style="background-image:url('${S.customSceneImg}')"></div>`
-                : `<div class="sc-img is-add">+</div>`}
-            <div class="sc-name">Oʻz rasmingiz / video</div>
-            <div class="sc-sub">${S.customVideoUrl ? 'Video faqat shu seansda' : (S.customSceneImg ? 'Boshqa fayl yuklash' : 'Rasm yoki MP4/WebM')}</div>
-          </button>
         </div>
         <input type="file" id="inpCustomScene" accept="image/*,video/mp4,video/webm" hidden>
       </div>
     `;
   } else if (S.settingsTab === 'atmo') {
+    const SCENE_ICONS = {
+      live: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/></svg>',
+      auto: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+      day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+      sunset: '<svg viewBox="0 0 24 24"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="2" x2="12" y2="9"/><line x1="4.2" y1="10.2" x2="5.6" y2="11.6"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.4" y1="11.6" x2="19.8" y2="10.2"/><line x1="23" y1="22" x2="1" y2="22"/></svg>',
+      night: '<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+      clouds: '<svg viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>',
+      off: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="9" y1="12" x2="15" y2="12"/></svg>',
+    };
+    const WEATHER_ICONS = {
+      auto: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+      clear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2"/></svg>',
+      cloudy: '<svg viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>',
+      rain: '<svg viewBox="0 0 24 24"><path d="M16 13a4 4 0 0 0-8 0"/><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><line x1="8" y1="19" x2="7" y2="22"/><line x1="12" y1="19" x2="11" y2="22"/><line x1="16" y1="19" x2="15" y2="22"/></svg>',
+      snow: '<svg viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/><line x1="20.7" y1="7" x2="3.3" y2="17"/></svg>',
+      storm: '<svg viewBox="0 0 24 24"><path d="M19 16.9A5 5 0 0 0 18 7h-1.3a8 8 0 1 0-11.6 9"/><polyline points="13 11 9 17 15 17 11 23"/></svg>',
+      fog: '<svg viewBox="0 0 24 24"><line x1="3" y1="8" x2="21" y2="8"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="3" y1="16" x2="21" y2="16"/></svg>',
+    };
     bodyHtml = `
+      <div class="atmo-strip">
+        <span class="atmo-live-dot"></span>
+        <span>${esc(wBadge)}</span>
+      </div>
+
       <div class="set-block">
         <div class="set-sec-head">
           <div>
             <div class="set-kicker">01 / VAQT VA REJIM</div>
             <div class="set-t">Fon sahnasi va kun vaqti</div>
           </div>
-          <span class="set-meta-mono">${esc(wBadge)}</span>
         </div>
-        <div class="opt-grid">
-          ${SCENE_MODES.map(([k, lbl]) => `<button type="button" class="opt-btn ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">${lbl}</button>`).join('')}
+        <div class="atmo-grid">
+          ${SCENE_MODES.map(([k, lbl]) => `
+            <button type="button" class="atmo-tile ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">
+              <span class="atmo-ico">${SCENE_ICONS[k] || ''}</span>
+              <span class="atmo-lbl">${lbl}</span>
+            </button>
+          `).join('')}
         </div>
       </div>
 
@@ -2765,10 +2787,14 @@ function renderSettings() {
             <div class="set-kicker">02 / OB-HAVO</div>
             <div class="set-t">Ob-havo effekti</div>
           </div>
-          <span class="set-meta-mono">Avto yoki qoʻlda</span>
         </div>
-        <div class="opt-grid">
-          ${WEATHER_MODES.map(([k, lbl]) => `<button type="button" class="opt-btn ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">${lbl}</button>`).join('')}
+        <div class="atmo-grid">
+          ${WEATHER_MODES.map(([k, lbl]) => `
+            <button type="button" class="atmo-tile ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">
+              <span class="atmo-ico">${WEATHER_ICONS[k] || ''}</span>
+              <span class="atmo-lbl">${lbl}</span>
+            </button>
+          `).join('')}
         </div>
       </div>
     `;
@@ -2885,6 +2911,10 @@ function renderSettings() {
   }));
 
   const inpCustom = $('#inpCustomScene', root);
+  $('#btnChangeCustom', root)?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    inpCustom?.click();
+  });
   $('#btnCustomScene', root)?.addEventListener('click', () => {
     if ((S.customSceneImg || S.customVideoUrl) && S.sceneTheme !== 'custom') {
       S.sceneTheme = 'custom';
