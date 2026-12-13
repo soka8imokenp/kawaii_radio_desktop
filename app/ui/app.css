@@ -1239,13 +1239,35 @@ input[type="range"]:active::-webkit-slider-thumb {
 
 .card-box { padding: 18px 20px; border-radius: 4px; background: rgba(8, 9, 14, 0.58); border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 14px; }
 .pr-hero { position: relative; margin-bottom: 22px; }
-.pr-banner {
-  height: 220px;
-  border-radius: 6px 6px 0 0;
-  background: center/cover no-repeat;
+.pr-banner-wrap {
   position: relative;
-  -webkit-mask-image: linear-gradient(to bottom, #000 54%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 54%, transparent 100%);
+  height: 285px;
+  margin: -18px -24px 0;
+}
+.pr-banner-glow {
+  position: absolute;
+  inset: -16px -36px -24px;
+  background: center 22% / cover no-repeat;
+  filter: blur(42px) saturate(1.35);
+  opacity: 0.42;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 68% 68% at 50% 46%, #000 18%, transparent 74%);
+  mask-image: radial-gradient(ellipse 68% 68% at 50% 46%, #000 18%, transparent 74%);
+}
+.pr-banner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: center 22% / cover no-repeat;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 14%, #000 58%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 14%, #000 58%, transparent 100%);
+  mask-composite: intersect;
 }
 .pr-banner.is-empty {
   background: linear-gradient(135deg, rgba(var(--p-rgb), 0.28), rgba(39, 53, 216, 0.28), rgba(10, 11, 16, 0.85));
@@ -1257,7 +1279,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   align-items: flex-end;
   gap: 20px;
   flex-wrap: wrap;
-  margin-top: -54px;
+  margin-top: -68px;
   padding: 0 6px;
 }
 .pr-av {

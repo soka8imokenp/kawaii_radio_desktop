@@ -2594,7 +2594,10 @@ async function renderProfile(skipFetch = false) {
 
   root.innerHTML = `
     <div class="pr-hero">
-      ${bannerUrl ? `<div class="pr-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="pr-banner is-empty" style="--ac:${esc(accentCol)}"></div>`}
+      <div class="pr-banner-wrap">
+        ${bannerUrl ? `<div class="pr-banner-glow" style="background-image:url('${esc(bannerUrl)}')"></div>` : ''}
+        ${bannerUrl ? `<div class="pr-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="pr-banner is-empty" style="--ac:${esc(accentCol)}"></div>`}
+      </div>
       <div class="pr-id-row">
         <div class="pr-av" style="${avatarSrc ? `background-image:url('${esc(avatarSrc)}')` : ''}">${avatarSrc ? '' : (displayName[0] || 'K').toUpperCase()}</div>
         <div class="pr-id-col">
