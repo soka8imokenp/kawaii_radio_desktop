@@ -444,6 +444,13 @@ body.is-karaoke .focus-exit {
 /* Zen Mode & Focus Mode */
 .zen-hide { transition: opacity .35s var(--ease), transform .35s var(--ease); }
 body.is-zen .zen-hide { opacity: 0; pointer-events: none; transform: translateY(8px); }
+body.is-focus .scrim-base {
+  background: radial-gradient(ellipse 68% 64% at 50% 48%, rgba(var(--p-rgb), 0.10) 0%, rgba(5, 6, 10, 0.74) 55%, rgba(5, 6, 10, 0.88) 100%);
+  backdrop-filter: blur(14px) saturate(1.12);
+  -webkit-backdrop-filter: blur(14px) saturate(1.12);
+}
+body.is-focus .scrim-left,
+body.is-focus .scrim-right { opacity: 0; }
 body.is-focus .hud-queue,
 body.is-focus .hud-right {
   display: none;
@@ -490,8 +497,21 @@ body.is-focus .progress-row { order: 3; }
 body.is-focus .vol-wrap { order: 4; margin-left: 0; margin-top: 2px; justify-content: center; }
 body.is-focus .track-cat { justify-content: center; }
 body.is-focus .track-title { font-size: 28px; text-align: center; }
-body.is-focus .track-artist { text-align: center; }
-body.is-focus .listeners-row { justify-content: center; }
+body.is-focus .track-artist {
+  text-align: center;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.90);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
+}
+body.is-focus .listeners-row {
+  justify-content: center;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+}
+body.is-focus .l-txt { color: rgba(255, 255, 255, 0.78); }
+body.is-focus .vol-rail { height: 3px; background: rgba(255, 255, 255, 0.28); }
+body.is-focus .vol-ticks i { background: rgba(255, 255, 255, 0.34); }
+body.is-focus .vol-btn { color: rgba(255, 255, 255, 0.88); }
+body.is-focus .vol-pct { color: rgba(255, 255, 255, 0.78); }
 
 /* Karaoke Mode (Spotify-style Full-Stage Lyrics) */
 body.is-karaoke .scrim-base {
@@ -885,7 +905,8 @@ body.is-muted .vol-btn .i-mute { display: block; color: var(--red); }
   width: 100%;
   height: 2px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   transition: height .15s var(--ease), background-color .15s;
 }
 .vol-fill {
@@ -910,7 +931,7 @@ body.is-muted .vol-btn .i-mute { display: block; color: var(--red); }
 .vol-ticks i {
   width: 1px;
   height: 3px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.28);
 }
 .vol-ticks i:nth-child(3) {
   height: 4px;
@@ -946,7 +967,8 @@ body.is-muted .vol-needle {
 .vol-pct {
   font-family: var(--mono);
   font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.48);
+  color: rgba(255, 255, 255, 0.68);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
   width: 30px;
   text-align: right;
   transition: color .16s;
