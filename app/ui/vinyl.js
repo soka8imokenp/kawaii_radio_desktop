@@ -13,6 +13,8 @@ class VinylDisc {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
     this.angle = 0;
+    this.rpm = 0;
+    this.reduce = matchMedia('(prefers-reduced-motion: reduce)');
     this.playing = false;
     this.progress = 0;
     this.dark = true;
@@ -51,12 +53,13 @@ class VinylDisc {
   render(now) {
     const dt = this.lastTs ? Math.min(0.1, (now - this.lastTs) / 1000) : 0;
     this.lastTs = now;
-    if (this.playing) {
-      this.angle = (this.angle + dt * 9 * Math.PI / 180) % (Math.PI * 2);
+    this.rpm = Math.min(1, Math.max(0, this.rpm + dt * (this.playing ? 1.8 : -1.25)));
+    if (this.rpm && !this.reduce.matches) {
+      this.angle = (this.angle + dt * 0.205 * this.rpm ** 2 * (3 - 2 * this.rpm)) % (Math.PI * 2);
       this.t += dt;
     }
     if (this.fade < 1) {
-      this.fade = Math.min(1, this.fade + dt * 2.5);
+      this.fade = Math.min(1, this.reduce.matches ? 1 : this.fade + dt * 1.8);
       if (this.fade >= 1) this.prevImg = null;
     }
 
@@ -155,10 +158,11 @@ class VinylDisc {
       ctx.globalAlpha = alpha;
       ctx.translate(cx, cy);
       ctx.rotate(this.angle);
-      ctx.drawImage(im, -labelR, -labelR, labelR * 2, labelR * 2);
+      const side=Math.min(im.naturalWidth,im.naturalHeight);
+      ctx.drawImage(im,(im.naturalWidth-side)/2,(im.naturalHeight-side)/2,side,side,-labelR,-labelR,labelR*2,labelR*2);
       ctx.restore();
     };
-    if (this.prevImg && this.fade < 1) drawCover(this.prevImg, 1 - this.fade);
+    if (this.prevImg && this.fade < 1) drawCover(this.prevImg, 1);
     if (this.coverImg) drawCover(this.coverImg, this.fade);
 
     // Delicate pressed picture-disc micro-grooves over cover
@@ -200,7 +204,8 @@ class VinylDisc {
       ctx.fillStyle = grad;
       ctx.fill();
     };
-    drawSlice(-1.05, -0.35, 'rgba(255,255,255,0.18)');
+    const shift = Math.sin(this.angle * 2) * 0.12 + Math.sin(this.fade * Math.PI) * .45;
+    drawSlice(-1.05 + shift, -0.35 + shift, 'rgba(255,255,255,0.18)');
     drawSlice(2.05, 2.75, `rgba(${ar},${ag},${ab},0.20)`);
 
     // Soft top-left studio glass sheen

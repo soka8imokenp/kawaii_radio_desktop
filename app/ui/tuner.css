@@ -1,0 +1,100 @@
+/* Front panel source switch */
+#modePill{display:flex;align-items:center;justify-content:center;gap:2px;--position:0;--travel:54px;user-select:none}
+#modePill[data-mode=pick]{--position:1}
+.mp-btn{height:34px;display:flex;align-items:center;gap:7px;font:600 11px var(--display);letter-spacing:.015em;color:#c0c1cb;text-shadow:0 1px 4px #0008}
+.mp-btn svg{width:17px;height:17px;stroke-width:1.85}
+.mp-btn[aria-pressed=true]{color:var(--p-hi)}
+.mp-btn[aria-pressed=true] svg{color:var(--p)}
+.mp-btn:hover{color:white}
+.switchTravel{padding:7px;cursor:pointer;touch-action:none}
+.switchSlot{width:var(--travel);height:21px;position:relative;border-radius:6px;background:#08090d;box-shadow:inset 0 1px 3px #0009,0 1px #ffffff31,0 -1px #0008;outline:1px solid #ffffff0e}
+.switchSlot:before{content:"";position:absolute;inset:8px 6px;background:repeating-linear-gradient(90deg,#ffffff52 0 1px,transparent 1px 5px)}
+.switchSlot i{position:absolute;top:2px;left:2px;width:18px;height:17px;border-radius:4px;transform:translateX(calc(var(--position) * (var(--travel) - 22px)));background:linear-gradient(180deg,#fff4,transparent 24%,#0002),var(--p);box-shadow:0 1px 4px #000b,inset 0 1px #fff5;transition:transform .33s cubic-bezier(.24,.84,.28,1.15)}
+.switchSlot i:after{content:"";position:absolute;width:1px;height:9px;left:8px;top:4px;background:#341b0b7d;box-shadow:3px 0 #341b0b7d,-3px 0 #341b0b7d}
+.switchTravel.sliding{cursor:grabbing}
+.sliding i{transition:none}
+@media(max-width:1050px){#modePill{--travel:45px}.mp-btn{font-size:10px;gap:4px}.mp-btn svg{width:15px}.switchTravel{padding-inline:5px}}
+@media(min-width:1280px) and (max-width:1370px){.tb-nav-btn{padding-inline:4px}.tb-right{gap:6px}}
+
+/* A single wide scene with the weather dial on its right. */
+#previewStage.skyStage{--inset:clamp(20px,2.5vw,40px);height:clamp(288px,calc(100vh - 425px),510px);padding:var(--inset);margin:0;align-items:end;background:#0c0e14}
+#previewStage.skyStage:before{background:linear-gradient(90deg,#05081130,transparent 32%,#07091233 55%,#070911bd 98%),linear-gradient(0deg,#060810dd,transparent 54%),rgba(6,9,17,calc(.33 * var(--shade)))}
+.skyStage .previewTools{position:absolute;left:var(--inset);top:22px}
+#previewStage.skyStage .previewTools #compareScene{background:#0b0c1675;color:white;border:1px solid #ffffff30}
+#previewStage.skyStage .previewTools #seeScene{margin:0;background:var(--p);color:#13141c;border:0}
+#previewStage.skyStage .previewTools #compareScene.pressed{background:white;color:#14161a}
+.skyWeather:empty{display:none}
+.skyStage .skyWeather:empty+.skyName{margin-top:0}
+.skyCaption{width:48%;position:relative;text-shadow:0 1px 12px #030415aa}
+.skyWeather{display:flex;align-items:center;gap:8px;color:#f8f8ff;font-size:14px;font-weight:650}
+.skyWeather svg{width:20px;height:20px;stroke-width:1.7}
+.skyName{display:flex;align-items:center;gap:7px;margin-top:9px}
+.skyName h2{font:650 clamp(21px,2.5vw,36px)/1.2 var(--display);letter-spacing:-.045em;overflow-wrap:anywhere;margin:0 10px 0 0}
+.skyName button{width:31px;height:31px;flex:none;display:grid;place-items:center;border-radius:50%;border:1px solid #ffffff40;background:#10111c50}
+.skyName button:hover{background:#ffffff27}
+.skyName svg{width:16px;height:16px}
+.skyStage .tuneLine{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:min(95%,324px);border:none;min-height:0;margin-top:20px;font-size:13px;color:#e4e6ee}
+.skyStage .tuneLine span{grid-row:1;grid-column:2;color:white}
+.skyStage .tuneLine input[type=range]{grid-row:2;grid-column:1/-1;width:100%;height:22px;border-radius:0;background:linear-gradient(90deg,var(--p) var(--vol-pct),#ffffff4f var(--vol-pct)) 50% 50%/100% 10px no-repeat;-webkit-mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 7px)}
+.skyStage .tuneLine input[type=range]::-webkit-slider-thumb{height:20px;width:7px;box-shadow:none;border-radius:0;background:#fff}
+.skyStage .tuneLine input:focus-visible{background-color:#ffffff21}
+.skyStage:has(.pressed) :is(.skyCaption,.skyDial){opacity:0}
+.skyDial,.skyCaption{transition:opacity .2s}
+.skyDial{width:min(45%,calc(100vh - 454px),440px);min-width:254px;aspect-ratio:1;position:absolute;top:50%;transform:translateY(-50%);right:4%;touch-action:none;cursor:grab;isolation:isolate}
+.skyDial.turning{cursor:grabbing}
+.skyDial:before{content:"";position:absolute;inset:-8%;border-radius:50%;background:radial-gradient(circle,#080a12b0 34%,#090b1360 53%,transparent 70%);z-index:-1}
+.skyDial button{color:#ebedf8;position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;min-width:48px;height:52px;text-shadow:0 1px 7px #080a19;font:600 12px var(--sans)}
+.skyDial button svg{width:22px;height:22px;stroke-width:1.65;transition:transform .2s}
+.skyDial button:hover svg{transform:scale(1.14)}
+.skyDial button[aria-pressed=true]{color:var(--p-hi)}
+.skyDial button[aria-pressed=true] svg{color:var(--p);stroke-width:2.2}
+.skyDial button[aria-pressed=true] span{font-weight:750}
+.is-playing .mp-btn[data-mode=live][aria-pressed=true] path:last-child{animation:airSignal 2.3s ease-in-out infinite}
+@keyframes airSignal{0%,100%{opacity:.45}50%{opacity:1}}
+@media(min-width:1031px) and (max-height:675px){.skyDial{max-width:272px}}
+.dialFace{position:absolute;inset:19%;border-radius:50%;background:radial-gradient(circle,#0e1018 57%,#0c0e18a3 60%,#10131d00 71%);pointer-events:none}
+.dialScale,.dialScale i,.dialNeedle{position:absolute;inset:0;border-radius:50%}
+.dialScale i:after{content:"";position:absolute;height:3.1%;width:1px;left:50%;background:#ffffff65}
+.dialScale i:nth-child(6n+1):after{height:4.6%;background:#ffffffa3}
+.dialScale i:nth-child(12n+1):after{height:5.8%;width:2px}
+.dialNeedle{transform:rotate(var(--angle));transition:transform .43s cubic-bezier(.21,.86,.24,1.09);z-index:2}
+.turning .dialNeedle{transition-duration:.13s}
+.dialNeedle:before{position:absolute;content:"";top:-1%;width:3px;height:14%;left:calc(50% - 1px);background:var(--p);border-radius:3px;box-shadow:0 0 9px rgba(var(--p-rgb),.65)}
+.dialHub{position:absolute;inset:8%;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 40% 12%,#282c39,#111218 77%);box-shadow:inset 0 1px 1px #ffffff45,inset 0 -2px 3px #000,0 6px 13px #0008,0 0 0 2px #080910;gap:3%}
+.dialHub:before{position:absolute;inset:4%;border:1px solid #ffffff17;border-radius:50%;content:""}
+.dialBunny{width:73%;stroke:none;transform:translateY(-3%)}
+.pixel-eyes{transform-origin:50% 63%;animation:blinkBunny 6s steps(1,end) infinite}
+@keyframes blinkBunny{0%,52%,56%,100%{transform:none}50%,54%{transform:scaleY(.12)}}
+.pixelSky,.pixelBolt,.pixelMist,.pixelSun{display:none}
+[data-sky=clear] .pixelSun,[data-sky=cloudy] .pixelMist,[data-sky=fog] .pixelMist,[data-sky=storm] .pixelBolt{display:block}
+[data-sky=rain] .pixelSky,[data-sky=storm] .pixelSky,[data-sky=snow] .pixelSky{display:block;animation:dialDrops .9s steps(6) infinite}
+[data-sky=snow] .pixelSky{fill:white;animation-duration:2s}
+@keyframes dialDrops{from{transform:translateY(-2px)}to{transform:translateY(4px)}}
+.skyDial.asleep .dialBunny{filter:grayscale(1);opacity:.64}
+.skyDial.asleep .dialNeedle{display:none}
+
+/* Time presets share one tuning scale. */
+.timeStrip{display:flex;align-items:center;gap:16px;margin-top:24px}
+.timeStrip h3{font:600 14px var(--sans);flex:none}
+.timeOptions{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative;flex:1;isolation:isolate}
+.timeOptions:before{content:"";position:absolute;inset:20px 7% auto;height:1px;background:#ffffff2b;z-index:-1}
+.timeOptions button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;color:#aeb0bf;font-weight:600}
+.timeOptions svg{width:40px;height:40px;padding:10px;background:var(--paper);border-radius:50%;stroke-width:1.7}
+.timeOptions button:hover{color:white}
+.timeOptions button[aria-pressed=true]{color:var(--p-hi)}
+.timeOptions button[aria-pressed=true] svg{background:var(--p);color:#13151a;box-shadow:0 0 0 4px var(--paper)}
+@media(max-height:740px),(max-width:1030px){
+ #previewStage.skyStage{height:clamp(246px,calc(100vh - 376px),350px);--inset:20px}
+ .skyDial{min-width:230px;width:min(45%,calc(100vh - 392px),332px);right:4%}
+ .skyDial button{height:40px;gap:3px;font-size:11px}
+ .skyDial button svg{width:19px;height:19px}
+ .skyStage .previewTools{top:16px}
+ .skyStage .tuneLine{margin-top:13px}
+ .skyName{gap:5px}
+ .skyName h2{font-size:21px}
+ .timeStrip{gap:8px;margin-top:16px}
+ .timeOptions button{font-size:12px;gap:4px}
+ .timeStrip h3{font-size:13px}
+}
+@media(max-width:1020px){.timeStrip h3{display:none}}
+

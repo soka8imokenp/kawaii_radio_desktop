@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Kawaii Radio</title>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="artist.css">
+  <link rel="stylesheet" href="tuner.css">
+  <link rel="stylesheet" href="collection.css">
+  <link rel="stylesheet" href="fifth.css">
 </head>
 <body>
   <!-- Full-bleed living backgrounds -->
@@ -12,6 +17,7 @@
   <canvas id="sceneCanvas" aria-hidden="true"></canvas>
 
   <!-- Directional atmospheric scrims (no boxes, center horizon stays open) -->
+  <div class="scrim focusAtmosphere" aria-hidden="true"></div>
   <div class="scrim scrim-base" aria-hidden="true"></div>
   <div class="scrim scrim-top" aria-hidden="true"></div>
   <div class="scrim scrim-left" aria-hidden="true"></div>
@@ -45,31 +51,36 @@
       </div>
 
       <div class="tb-center">
-        <div class="mode-pill" id="modePill" role="tablist" aria-label="Rejim">
-          <button type="button" class="mp-btn is-on" data-mode="live"><i class="mp-dot"></i>EFIR</button>
-          <button type="button" class="mp-btn" data-mode="pick">TANLOV</button>
+        <div id="modePill" role="group" aria-label="Tinglash rejimi" data-mode="live">
+          <button type="button" class="mp-btn" data-mode="live" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4"/><path d="M4.9 4.9a10 10 0 0 0 0 14.2m14.2 0a10 10 0 0 0 0-14.2"/></svg>Efir
+          </button>
+          <div class="switchTravel" aria-hidden="true"><div class="switchSlot"><i></i></div></div>
+          <button type="button" class="mp-btn" data-mode="pick" aria-pressed="false">
+            Tanlov<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M2 10h8M2 15h5m11 2V4l4 2"/><ellipse cx="14.5" cy="17.5" rx="3.5" ry="2.8" fill="currentColor"/></svg>
+          </button>
         </div>
       </div>
 
       <div class="tb-right">
-        <button type="button" class="tb-icon-btn" id="btnKaraoke" title="Karaoke rejimi (K)">
-          <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-        </button>
-        <button type="button" class="tb-icon-btn" id="btnZen" title="Zen rejim (Z)">
-          <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-        </button>
-
-        <div class="tb-sep"></div>
-
+        <div id="homeNav">
+          <button id="homeMenu" aria-expanded="false" aria-controls="homeLinks"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>Menyu</button>
+          <nav id="homeLinks" aria-label="Menyu" hidden>
         <button type="button" class="tb-nav-btn" data-view="library" title="Kutubxona">
           <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
         </button>
-        <button type="button" class="tb-nav-btn" data-view="search" title="Qidiruv (Ctrl+K)">
+        <button type="button" class="tb-nav-btn" data-view="search" title="Qidiruv">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </button>
         <button type="button" class="tb-nav-btn" data-view="settings" title="Sozlamalar">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
+        <button type="button" class="tb-icon-btn" id="btnZen" title="Zen rejim">
+          <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Zen rejim</span></button>
+
+          </nav>
+        </div>
         <button type="button" class="tb-av-btn" id="sbUser" title="Kawaii ID / Profil">
           <span class="sb-av" id="sbAv">K</span>
         </button>
@@ -89,6 +100,8 @@
     </header>
 
     <!-- Main Viewport -->
+    <div class="workArea">
+    <aside id="rail" aria-label="Menyu"></aside>
     <main id="viewport">
       <!-- VIEW 1: EFIR (Asymmetric Borderless Floating HUD) -->
       <section class="view is-on" id="view-efir">
@@ -181,6 +194,9 @@
             <button type="button" class="r-tab is-on" data-pane="lyr">Matn</button>
             <button type="button" class="r-tab" data-pane="info">Tavsif</button>
             <button type="button" class="r-tab" data-pane="chat">Chat <span class="r-unread" id="chatUnread" hidden>0</span><span class="r-badge" id="sideOnline">0</span></button>
+        <button type="button" class="tb-icon-btn" id="btnKaraoke" title="Karaoke rejimi (K)">
+          <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+        </button>
           </div>
 
           <div class="r-body">
@@ -222,6 +238,8 @@
         <div class="page-scroll" id="settingsRoot"></div>
       </section>
     </main>
+    </div>
+    <footer id="dock"></footer>
   </div>
 
   <!-- Translucent Floating Chat Widget -->
@@ -252,7 +270,7 @@
         <button type="button" class="ch-ico" id="chStickerBtn" title="Stikerlar">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
         </button>
-        <input type="text" id="chInput" placeholder="Efirga xabar yozing…" maxlength="300" autocomplete="off">
+        <textarea rows="1" id="chInput" placeholder="Efirga xabar yozing…" aria-label="Efirga xabar yozing" maxlength="300" autocomplete="off"></textarea>
         <button type="submit" class="ch-send" title="Yuborish">
           <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
@@ -274,6 +292,11 @@
   <script src="clouds.js"></script>
   <script src="scene.js"></script>
   <script src="vinyl.js"></script>
+  <script src="studio.js"></script>
+  <script src="artist.js"></script>
+  <script src="tuner.js"></script>
+  <script src="collection.js"></script>
+  <script src="fifth.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

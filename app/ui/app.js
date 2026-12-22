@@ -27,7 +27,8 @@ function safeMediaUrl(u, allowData = false) {
     if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
     if (s.startsWith('blob:')) return s;
   }
-  if (s.startsWith('/') || s.startsWith('assets/')) return absUrl(s);
+  if (s.startsWith('assets/')) return s;
+  if (s.startsWith('/')) return absUrl(s);
   try {
     const parsed = new URL(s);
     if (parsed.protocol === 'https:') return parsed.href;
@@ -74,8 +75,8 @@ const blobDB = (() => {
         try {
           const tx = db.transaction('kv', 'readwrite');
           tx.objectStore('kv').put(v, k);
-          tx.oncomplete = () => res();
-          tx.onerror = () => res();
+          tx.oncomplete = () => res(true);
+          tx.onabort = tx.onerror = () => res(false);
         } catch { res(); }
       });
     },
@@ -86,8 +87,8 @@ const blobDB = (() => {
         try {
           const tx = db.transaction('kv', 'readwrite');
           tx.objectStore('kv').delete(k);
-          tx.oncomplete = () => res();
-          tx.onerror = () => res();
+          tx.oncomplete = () => res(true);
+          tx.onabort = tx.onerror = () => res(false);
         } catch { res(); }
       });
     },
@@ -120,15 +121,18 @@ function normalizeSceneId(id) {
 
 const S = {
   accent: store.get('accent', 'radio'),
-  sceneTheme: normalizeSceneId(store.get('sceneTheme', 'kamakura')),
+  sceneTheme: normalizeSceneId(store.get('sceneTheme', 'jp-night')),
   sceneFilter: 'all',
   settingsTab: 'look',
-  scrimDim: store.get('scrimDim', 42),
+  scrimDim: store.get('scrimDim', 26),
   customSceneImg: '',
   customVideoUrl: '',
   sceneMode: store.get('sceneMode', 'live'),
+  weatherPower: store.get('weatherPower',82),
   weatherOverride: store.get('weatherOverride', 'auto'),
-  renderStyle: store.get('renderStyle', 'ascii'),
+  renderStyle: store.get('renderStyle', 'cinema'),
+  strength: store.get('strength', 68),
+  pitch: store.get('pitch', 5),
   zen: false,
   focus: false,
   karaoke: false,
@@ -152,6 +156,8 @@ const S = {
   searchQ: '',
   searchStation: 'all',
   searchSort: 'default',
+  lengthFilter:'any',
+  libraryFilter:'any',
   searchLimit: 50,
 };
 
@@ -294,7 +300,7 @@ function applyTheme() {
   window.KawaiiScene?.setScene(S.sceneTheme);
   window.KawaiiScene?.setMode(S.sceneMode);
   window.KawaiiScene?.setRenderStyle(S.renderStyle);
-  window.KawaiiScene?.setWeather(activeWeatherKind());
+  Studio.theme();
 }
 
 async function refreshWeather() {
@@ -311,10 +317,12 @@ async function refreshWeather() {
 }
 
 function toggleZen() {
+  if (S.view !== 'efir') switchView('efir');
   if (!S.zen && S.karaoke) toggleKaraoke(false);
   S.zen = !S.zen;
   document.body.classList.toggle('is-zen', S.zen);
   $('#btnZen')?.classList.toggle('is-on', S.zen);
+  $('#btnZen').setAttribute('aria-pressed',String(S.zen));
 }
 $('#btnZen')?.addEventListener('click', toggleZen);
 
@@ -322,23 +330,46 @@ function syncPaneInfoClass() {
   document.body.classList.toggle('is-pane-info', S.view === 'efir' && (S.rightPane === 'info' || S.rightPane === 'chat') && !S.karaoke && !S.focus);
 }
 
-function toggleFocus(want) {
+
+let focusMove,focusDetails;
+function toggleFocus(want,animate=true) {
   const next = typeof want === 'boolean' ? want : !S.focus;
-  if (next && S.karaoke) toggleKaraoke(false);
-  S.focus = next;
-  document.body.classList.toggle('is-focus', S.focus);
+  if(next===S.focus)return;
+  if(next&&S.karaoke)toggleKaraoke(false);
+  const disc=$('.disc-wrap'),details=$('.deck-info');
+  const before=disc.getBoundingClientRect();
+  focusMove?.cancel();
+  focusDetails?.cancel();
+  S.focus=next;
+  document.body.classList.toggle('is-focus',next);
+  $('#discToggle').setAttribute('aria-pressed',String(next));
   syncPaneInfoClass();
+  if(!animate||matchMedia('(prefers-reduced-motion: reduce)').matches||!before.width)return;
+  const after=disc.getBoundingClientRect();
+  if(!after.width)return;
+  const dx=before.left-after.left+(before.width-after.width)/2;
+  const dy=before.top-after.top+(before.height-after.height)/2;
+  const easing='cubic-bezier(.33,.08,.21,1)';
+  focusMove=disc.animate([
+    {transform:`translate(${dx}px,${dy}px) scale(${before.width/after.width})`},
+    {transform:'none'}
+  ],{duration:520,easing});
+  focusDetails=details.animate([
+    {opacity:0,transform:`translate(${next?-28:28}px,12px)`},
+    {opacity:1,transform:'none'}
+  ],{duration:360,delay:100,easing,fill:'backwards'});
 }
 
 function toggleKaraoke(want) {
   const next = typeof want === 'boolean' ? want : !S.karaoke;
   if (next) {
     if (S.view !== 'efir') switchView('efir');
-    if (S.focus) toggleFocus(false);
+    if (S.focus) toggleFocus(false,false);
     if (S.zen) {
       S.zen = false;
       document.body.classList.remove('is-zen');
       $('#btnZen')?.classList.remove('is-on');
+      $('#btnZen').setAttribute('aria-pressed','false');
     }
     if (S.rightPane !== 'lyr') {
       S.rightPane = 'lyr';
@@ -381,7 +412,7 @@ $('#winMax').addEventListener('click', () => invoke('window_action', { action: '
 $('#winClose').addEventListener('click', () => invoke('window_action', { action: 'close' }));
 
 $('#titlebar').addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || e.target.closest('button, .mode-pill')) return;
+  if (e.button !== 0 || e.target.closest('button, #modePill, #homeNav')) return;
   e.preventDefault();
   if (e.detail === 2) invoke('window_action', { action: 'maximize' });
   else invoke('start_drag');
@@ -517,21 +548,42 @@ const artistsById = new Map();
 let artistTrackCounts = new Map();
 let topArtistsCache = [];
 
-function rebuildArtistCounts() {
-  if (!artistsList.length) return;
-  const counts = new Map();
-  const trackArtists = [...tracks.values()].map((t) => (t.artist || '').toLowerCase());
-  for (const a of artistsList) {
-    const names = [a.name, ...(a.aliases || [])].filter(Boolean).map((n) => n.toLowerCase());
-    let cnt = 0;
-    for (const ta of trackArtists) {
-      if (names.some((n) => ta === n || ta.includes(n))) cnt++;
-    }
-    counts.set(a.id, cnt);
+// Match complete artist credits so "K" doesn't match every name containing k.
+const artistNames=new Map(),catalogByArtist=new Map();
+const normalizeCredit=name=>String(name||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+function creditedArtists(value){
+  const text=normalizeCredit(value);
+  const exact=artistNames.get(text);
+  if(exact)return [exact];
+  const split=text.split(/[,、，;×]|\s+(?:feat\.?|ft\.?|featuring|with|x|&|\/)\s+/u);
+  const artists=new Set();
+  for(const part of split){
+    const name=part.trim();
+    const match=artistNames.get(name)||artistNames.get(name.replace(/\s*\([^()]*\)$/,'').trim());
+    if(match)artists.add(match);
   }
-  artistTrackCounts = counts;
-  topArtistsCache = [...artistsList].sort((a, b) => (counts.get(b.id) - counts.get(a.id)) || a.name.localeCompare(b.name));
+  return [...artists];
 }
+function rebuildArtistCounts(){
+  catalogByArtist.clear();
+  artistNames.clear();
+  for(const a of artistsList){
+    artistNames.set(normalizeCredit(a.name),a);
+    catalogByArtist.set(a.id,[]);
+  }
+  for(const a of artistsList){
+    for(const alias of a.aliases||[]){
+      const key=normalizeCredit(alias);
+      if(key&&!artistNames.has(key))artistNames.set(key,a);
+    }
+  }
+  for(const t of tracks.values()){
+    for(const a of creditedArtists(t.artist))catalogByArtist.get(a.id).push(t);
+  }
+  artistTrackCounts=new Map(artistsList.map(a=>[a.id,catalogByArtist.get(a.id).length]));
+  topArtistsCache=[...artistsList].sort((a,b)=>artistTrackCounts.get(b.id)-artistTrackCounts.get(a.id)||a.name.localeCompare(b.name));
+}
+
 let schedule = { slots: [], skew: 0, station: null };
 let cur = null; // { track, slot }
 let pickQueue = [];
@@ -622,7 +674,7 @@ function updatePlaybackControlsUI() {
 }
 
 function updateModeUI() {
-  $$('#modePill .mp-btn').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === S.mode));
+  Tuner.showMode(S.mode);
   $$('#stationTabs .st-tab').forEach((b) => b.classList.toggle('is-on', S.mode === 'live' && b.dataset.station === S.station));
   const isPick = S.mode === 'pick';
   $('#btnPrev').hidden = !isPick;
@@ -660,7 +712,7 @@ function setMode(want) {
   syncListening();
 }
 
-$$('#modePill .mp-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+Tuner.bindMode();
 
 async function tuneStation(st, force = false) {
   S.mode = 'live';
@@ -807,7 +859,7 @@ function togglePlay() {
 }
 
 $('#btnPlay').addEventListener('click', togglePlay);
-$('#discToggle').addEventListener('click', () => toggleFocus());
+$('#discToggle').addEventListener('click', () => S.view === 'efir' ? toggleFocus() : switchView('efir'));
 $('#btnNext').addEventListener('click', () => playNextTrack(false));
 $('#btnPrev').addEventListener('click', playPrevTrack);
 $('#btnShuffle').addEventListener('click', toggleShuffle);
@@ -1090,6 +1142,7 @@ function onTrack(t) {
   trackListenAcc = 0;
   const cov = absUrl(t.coverArt);
   vinyl.setCover(cov);
+  Studio.track(t);
   $('#trackCat').textContent = (S.mode === 'pick' ? 'TANLOV · ' : '') + (t.category || 'J-POP');
   $('#trackTitle').textContent = t.title;
   $('#trackArtistBtn').textContent = t.artist;
@@ -1118,13 +1171,14 @@ function onTrack(t) {
 
 $('#trackArtistBtn').addEventListener('click', () => {
   if (!cur?.track) return;
-  const ar = artistsList.find((a) => a.name.toLowerCase() === cur.track.artist.toLowerCase()) ||
-    artistsList.find((a) => cur.track.artist.toLowerCase().includes(a.name.toLowerCase()));
+  const ar=creditedArtists(cur.track.artist)[0];
   if (ar) {
     S.libPage = 'ar:' + ar.id;
     switchView('library');
   } else {
+    Fifth.clearFilters();
     S.searchQ = cur.track.artist;
+    if ($('#srchInp')) $('#srchInp').value = S.searchQ;
     switchView('search');
   }
 });
@@ -1150,17 +1204,22 @@ function toggleLike(tid = cur?.track?.id) {
   store.set('likesAt', la);
   store.set('unlikedAt', ua);
   updateLikeUI();
-  if (S.view === 'library') renderLibrary();
+  if (S.view === 'library' && !S.libPage?.startsWith('ar:')) renderLibrary();
+  if(S.view==='search'&&S.libraryFilter==='liked')updateSearchResults();
+  if(S.view==='profile')renderProfile(true);
+  $$('.row-like[data-like]').forEach(b=>b.classList.toggle('is-liked',S.liked.has(b.dataset.like)));
   scheduleSync();
 }
 
 $('#btnLike').addEventListener('click', () => toggleLike());
 $('#btnAddPl').addEventListener('click', () => { if (cur?.track) openAddToPlaylistModal(cur.track.id); });
 
-function renderSidebarPlaylists() {}
+function renderSidebarPlaylists() {
+  Studio.playlists();
+  if(S.view==='search'&&S.libraryFilter==='playlist')updateSearchResults();
+}
 
-function createPlaylist(name) {
-  const id = 'pl-' + Date.now().toString(36);
+function createPlaylist(name,id) {
   const pl = { id, name: name.trim() || 'Yangi pleylist', tracks: [], updated: Date.now(), plays: 0 };
   S.playlists.unshift(pl);
   store.set('playlists', S.playlists);
@@ -1190,6 +1249,7 @@ function removeTrackFromPlaylist(plId, tid) {
   if (!pl) return;
   const arr = pl.tracks || pl.songs || [];
   pl.tracks = arr.filter((id) => id !== tid);
+  renderSidebarPlaylists();
   pl.updated = Date.now();
   store.set('playlists', S.playlists);
   scheduleSync();
@@ -1205,12 +1265,15 @@ function renamePlaylist(plId, newName) {
   pl.updated = Date.now();
   store.set('playlists', S.playlists);
   scheduleSync();
-  toast('PLEYLIST NOMI YANGILANDI');
+  renderSidebarPlaylists();
+  toast('PLEYLIST YANGILANDI');
   if (S.view === 'library') renderLibrary();
 }
 
 function deletePlaylist(plId) {
   S.playlists = S.playlists.filter((x) => x.id !== plId);
+  plCovers.delete(plId);
+  blobDB.del('plCover:'+plId);
   S.deletedPlaylists[plId] = Date.now();
   store.set('playlists', S.playlists);
   store.set('deletedPlaylists', S.deletedPlaylists);
@@ -1225,65 +1288,25 @@ function deletePlaylist(plId) {
 
 /* ───────────── Modals */
 function openModal(html) {
+  Collection.hideMenu();
+  $('#modalBox').classList.remove('tapeModal','filterModal');
   $('#modalBox').innerHTML = html;
   $('#modalBackdrop').hidden = false;
 }
 function closeModal() {
+  if($('#modalBox').dataset.saving)return;
+  const wasFilter=$('#modalBox').classList.contains('filterModal');
   $('#modalBackdrop').hidden = true;
+  if(wasFilter)$('#searchFilters')?.focus({preventScroll:true});
+  $('#modalBox').classList.remove('tapeModal','filterModal');
   $('#modalBox').innerHTML = '';
 }
 $('#modalBackdrop').addEventListener('click', (e) => {
   if (e.target === $('#modalBackdrop')) closeModal();
 });
 
-function openCreatePlaylistModal(withTrackId = null) {
-  openModal(`
-    <div class="modal-kicker">PLEYLIST</div>
-    <h3 class="modal-title">Yangi pleylist</h3>
-    <input type="text" class="modal-input" id="mPlName" placeholder="Pleylist nomi…" maxlength="50">
-    <div style="display:flex;justify-content:flex-end;gap:8px">
-      <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
-      <button type="button" class="btn-primary" id="mOk">Yaratish</button>
-    </div>
-  `);
-  const inp = $('#mPlName');
-  inp.focus();
-  $('#mCancel').addEventListener('click', closeModal);
-  const submit = () => {
-    const id = createPlaylist(inp.value);
-    if (withTrackId) addTrackToPlaylist(id, withTrackId);
-    closeModal();
-    if (!withTrackId) {
-      S.libPage = 'pl:' + id;
-      switchView('library');
-    } else if (S.view === 'library') {
-      renderLibrary();
-    }
-  };
-  $('#mOk').addEventListener('click', submit);
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-}
-
-function openRenamePlaylistModal(pl) {
-  openModal(`
-    <div class="modal-kicker">PLEYLIST</div>
-    <h3 class="modal-title">Nomini oʻzgartirish</h3>
-    <input type="text" class="modal-input" id="mPlRename" value="${esc(pl.name)}" maxlength="50">
-    <div style="display:flex;justify-content:flex-end;gap:8px">
-      <button type="button" class="btn-ghost" id="mCancel">Bekor qilish</button>
-      <button type="button" class="btn-primary" id="mOk">Saqlash</button>
-    </div>
-  `);
-  const inp = $('#mPlRename');
-  inp.focus();
-  inp.select();
-  $('#mCancel').addEventListener('click', closeModal);
-  const submit = () => {
-    renamePlaylist(pl.id, inp.value);
-    closeModal();
-  };
-  $('#mOk').addEventListener('click', submit);
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+function openCreatePlaylistModal(withTrackId=null) {
+  Collection.editMix(null,withTrackId);
 }
 
 function openDeletePlaylistModal(pl) {
@@ -1308,6 +1331,7 @@ function openAddToPlaylistModal(tid) {
     const arr = p.tracks || p.songs || [];
     const has = arr.includes(tid);
     return `<div class="song-row ${has ? 'is-now' : ''}" data-pid="${esc(p.id)}">
+      ${collageHtml(arr,plCovers.get(p.id)||p.cover)}
       <div class="song-info"><div class="song-t">${esc(p.name)}</div><div class="song-a">${arr.length} ta qoʻshiq</div></div>
       <span class="chip">${has ? '✓ Qoʻshilgan' : '+ Qoʻshish'}</span>
     </div>`;
@@ -1330,6 +1354,7 @@ function openAddToPlaylistModal(tid) {
         const arr = pl?.tracks || pl?.songs || [];
         if (arr.includes(tid)) removeTrackFromPlaylist(pid, tid);
         else addTrackToPlaylist(pid, tid);
+        if(S.view==='library'&&!S.libPage)renderLibrary();
         $('#mPlList').innerHTML = renderRows();
         bindList();
       });
@@ -1358,7 +1383,12 @@ function clearChatUnread() {
 
 /* ───────────── Navigation & Views */
 function switchView(view) {
+  Collection.hideMenu();
   if (view !== 'efir' && S.karaoke) toggleKaraoke(false);
+  if (S.focus && view !== 'efir') toggleFocus(false,false);
+  if(view==='library' && S.view!=='library' && S.libPage?.startsWith('ar:')){
+    ArtistPage.remember(S.view,S.libPage);$('#libraryRoot').dataset.from=S.view;
+  }
   S.view = view;
   document.body.classList.toggle('is-overlay', view !== 'efir');
   $$('.tb-nav-btn[data-view]').forEach((b) => b.classList.toggle('is-on', b.dataset.view === view));
@@ -1374,6 +1404,7 @@ function switchView(view) {
     chatWidget.hidden = true;
   }
 
+  Studio.navigate(view);
   if (view === 'library') renderLibrary();
   if (view === 'search') renderSearch();
   if (view === 'profile') renderProfile();
@@ -1465,11 +1496,7 @@ async function getRadioMonthly(arId, songIds) {
 }
 
 function artistTracks(ar) {
-  const names = [ar.name, ...(ar.aliases || [])].filter(Boolean).map((n) => n.toLowerCase());
-  return [...tracks.values()].filter((t) => {
-    const ta = (t.artist || '').toLowerCase();
-    return names.some((n) => ta === n || ta.includes(n));
-  });
+  return catalogByArtist.get(ar.id)||[];
 }
 
 /* ───────────── Kutubxona View */
@@ -1477,7 +1504,7 @@ function songRowHtml(t, opts = {}) {
   const on = cur?.track?.id === t.id;
   return `<div class="song-row ${on ? 'is-now' : ''}" data-tid="${esc(t.id)}">
     ${opts.num != null ? `<span class="song-num">${opts.num}</span>` : ''}
-    <img class="song-cov" src="${absUrl(t.coverArt)}" alt="" loading="lazy">
+    <img class="song-cov" src="${esc(safeMediaUrl(t.coverArt)||'assets/scene-night.webp')}" alt="" loading="${opts.num<=10?'eager':'lazy'}">
     <div class="song-info">
       <div class="song-t">${esc(t.title)}</div>
       <div class="song-a">${esc(opts.sub || t.artist)}</div>
@@ -1508,24 +1535,6 @@ function bindSongRows(root, list, label) {
     e.stopPropagation();
     removeTrackFromPlaylist(b.dataset.remPl, b.dataset.remTid);
   }));
-}
-
-function setPlaylistCover(plId, dataUrl) {
-  const pl = S.playlists.find((p) => p.id === plId);
-  if (!pl) return;
-  if (dataUrl) {
-    plCovers.set(plId, dataUrl);
-    blobDB.set('plCover:' + plId, dataUrl);
-  } else {
-    plCovers.delete(plId);
-    blobDB.del('plCover:' + plId);
-  }
-  delete pl.cover;
-  pl.updated = Date.now();
-  store.set('playlists', S.playlists);
-  scheduleSync();
-  toast(dataUrl ? 'PLEYLIST RASMI YANGILANDI' : 'PLEYLIST RASMI OLIB TASHLANDI');
-  if (S.view === 'library') renderLibrary();
 }
 
 function collageHtml(songIds, customCover) {
@@ -1562,10 +1571,12 @@ function renderReleaseCards(releases, arId) {
 async function renderLibrary() {
   const root = $('#libraryRoot');
   const p = S.libPage;
+  Studio.library(p);
 
-  if (p === 'liked' || p === 'all') {
-    const label = p === 'liked' ? 'Sevimlilar' : 'Barcha qoʻshiqlar';
-    const list = p === 'liked' ? [...S.liked].map((id) => tracks.get(id)).filter(Boolean) : [...tracks.values()];
+  if(p==='liked'){Fifth.liked(root);return}
+  if (p === 'all') {
+    const label = 'Barcha qoʻshiqlar';
+    const list = [...tracks.values()];
     root.innerHTML = `
       <div class="pg-head">
         <div>
@@ -1591,46 +1602,7 @@ async function renderLibrary() {
   }
 
   if (p === 'artists') {
-    if (!topArtistsCache.length && artistsList.length) rebuildArtistCounts();
-    const sorted = topArtistsCache.length ? topArtistsCache : artistsList;
-
-    const drawGrid = (q) => {
-      const ql = q.trim().toLowerCase();
-      const filtered = ql
-        ? sorted.filter((a) => a.name.toLowerCase().includes(ql) || (a.aliases || []).some((al) => al.toLowerCase().includes(ql)))
-        : sorted;
-      const grid = $('#arAllGrid', root);
-      if (!grid) return;
-      grid.innerHTML = filtered.length ? filtered.map((a) => {
-        const pic = safeMediaUrl(a.picture || a.thumb || a.photo || a.image);
-        const cnt = artistTrackCounts.get(a.id) || 0;
-        return `<div class="ar-card" data-ar="${esc(a.id)}">
-          <div class="ar-pic lg" style="${cssBg(pic)}">${pic ? '' : esc((a.name[0] || 'K').toUpperCase())}</div>
-          <div class="ar-name">${esc(a.name)}</div>
-          <div class="ar-cnt">${cnt} ta qoʻshiq</div>
-        </div>`;
-      }).join('') : '<div class="empty-msg">Ijrochi topilmadi</div>';
-      $$('.ar-card', grid).forEach((el) => el.addEventListener('click', () => { S.libPage = 'ar:' + el.dataset.ar; renderLibrary(); }));
-    };
-
-    root.innerHTML = `
-      <div class="pg-head">
-        <div>
-          <h2 class="pg-title">Barcha ijrochilar</h2>
-          <div class="pg-sub">${artistsList.length} ta ijrochi</div>
-        </div>
-      </div>
-      <div class="srch-hero" style="margin-bottom:16px">
-        <svg class="srch-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="text" id="arSearchInp" placeholder="Ijrochi qidirish…" value="${esc(S.allArtistsQ)}">
-      </div>
-      <div class="ar-grid" id="arAllGrid"></div>
-    `;
-    drawGrid(S.allArtistsQ);
-    $('#arSearchInp', root).addEventListener('input', (e) => {
-      S.allArtistsQ = e.target.value;
-      drawGrid(S.allArtistsQ);
-    });
+    Collection.directory(root);
     return;
   }
 
@@ -1641,101 +1613,12 @@ async function renderLibrary() {
     const arr = pl.tracks || pl.songs || [];
     const list = arr.map((id) => tracks.get(id)).filter(Boolean);
     const totalSec = list.reduce((s, t) => s + (t.duration || 0), 0);
-    const plCov = safeMediaUrl(plCovers.get(pl.id) || pl.cover || '', true);
-    const atmoSrc = plCov || (list[0]?.coverArt ? safeMediaUrl(list[0].coverArt) : '');
-    const imgs = list.map((t) => safeMediaUrl(t.coverArt)).filter(Boolean).slice(0, 4);
-
-    let covInner = '<span style="font-size:38px;color:var(--fg-50)">♪</span>';
-    let covGrid = false;
-    if (plCov) {
-      covInner = `<img src="${esc(plCov)}" alt="">`;
-    } else if (imgs.length >= 4) {
-      covGrid = true;
-      covInner = imgs.map((c) => `<img src="${esc(c)}" alt="">`).join('');
-    } else if (imgs.length >= 1) {
-      covInner = `<img src="${esc(imgs[0])}" alt="">`;
-    }
-
-    root.innerHTML = `
-      <div class="ar-stage">
-        ${atmoSrc ? `<div class="ar-atmo" style="${cssBg(atmoSrc, true)}"></div>` : ''}
-        <div class="ar-stage-grid is-album">
-          <div class="pl-hero-cov ${covGrid ? 'grid2' : ''}" id="plCoverDrop" title="Pleylist rasmini oʻzgartirish">
-            ${covInner}
-            <div class="pl-cov-ov">
-              <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-              <span>Rasmni oʻzgartirish</span>
-            </div>
-            ${plCov ? `<button type="button" class="pl-cov-clr" id="btnPlCoverClear" title="Asl holatiga qaytarish">×</button>` : ''}
-          </div>
-          <div class="ar-head-col">
-            <div class="ar-kicker-row">
-              <span class="ar-tag-mono">PLEYLIST</span>
-              <span class="ar-meta-dot">·</span>
-              <span class="ar-meta-mono">${list.length} ta qoʻshiq</span>
-              ${totalSec ? `<span class="ar-meta-dot">·</span><span class="ar-meta-mono">${fmtDurLong(totalSec)}</span>` : ''}
-            </div>
-            <h2 class="ar-title">${esc(pl.name)}</h2>
-            <div class="ar-actions-bar">
-              ${list.length ? `
-                <button type="button" class="btn-primary" id="libPlayAll">▶ Tinglash</button>
-                <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
-                <div class="tb-sep" style="height:20px;margin:0 4px"></div>
-              ` : ''}
-              <button type="button" class="pl-ico-btn" id="libCovPl" title="Rasmni oʻzgartirish">
-                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-              </button>
-              <button type="button" class="pl-ico-btn" id="libRenPl" title="Nomini oʻzgartirish">
-                <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-              </button>
-              <button type="button" class="pl-ico-btn is-danger" id="libDelPl" title="Pleylistni oʻchirish">
-                <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-        <input type="file" id="inpPlCover" accept="image/*" hidden>
-      </div>
-
-      <div class="ar-sec is-last">
-        <div class="song-list">${list.length ? list.map((t, i) => songRowHtml(t, { num: i + 1, removePlId: plId })).join('') : '<div class="empty-msg">Qoʻshiqlar yoʻq — + tugmasi orqali qoʻshing</div>'}</div>
-      </div>
-    `;
-
-    const inpCov = $('#inpPlCover', root);
-    $('#plCoverDrop', root)?.addEventListener('click', () => inpCov?.click());
-    $('#libCovPl', root)?.addEventListener('click', () => inpCov?.click());
-    $('#btnPlCoverClear', root)?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setPlaylistCover(plId, '');
-    });
-    inpCov?.addEventListener('change', () => {
-      const file = inpCov.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const size = 360;
-          const minSide = Math.min(img.width, img.height);
-          const sx = (img.width - minSide) / 2;
-          const sy = (img.height - minSide) / 2;
-          const cv = document.createElement('canvas');
-          cv.width = size; cv.height = size;
-          cv.getContext('2d').drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-          setPlaylistCover(plId, cv.toDataURL('image/jpeg', 0.82));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
+    Collection.playlist(root,pl,list,totalSec);
     $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list, pl.name));
     $('#libShuffle')?.addEventListener('click', () => {
       const shuf = [...list].sort(() => Math.random() - 0.5);
       playPick(shuf[0], shuf, pl.name);
     });
-    $('#libRenPl').addEventListener('click', () => openRenamePlaylistModal(pl));
-    $('#libDelPl').addEventListener('click', () => openDeletePlaylistModal(pl));
     bindSongRows(root, list, pl.name);
     return;
   }
@@ -1750,15 +1633,15 @@ async function renderLibrary() {
     const rel = disco?.releases?.find((r) => String(r.id) === String(relId));
     if (!rel) { S.libPage = 'ar:' + arId; renderLibrary(); return; }
 
-    const cov = absUrl(rel.cover || rel.thumb);
+    const cov = safeMediaUrl(rel.cover || rel.thumb);
     const kind = rel.type === 'single' ? 'SINGL' : (rel.type === 'ep' ? 'EP' : 'ALBOM');
     const oursSongs = (rel.tracks || []).map((rt) => (rt.track ? tracks.get(rt.track) : null)).filter(Boolean);
 
     root.innerHTML = `
       <div class="ar-stage">
-        ${cov ? `<div class="ar-atmo" style="background-image:url('${cov}')"></div>` : ''}
+        ${cov ? `<div class="ar-atmo" style="background-image:url('${esc(cov)}')"></div>` : ''}
         <div class="ar-stage-grid is-album">
-          <div class="ar-portrait" style="${cov ? `background-image:url('${cov}')` : ''}">${cov ? '' : '♪'}</div>
+          <div class="ar-portrait" style="${cov ? `background-image:url('${esc(cov)}')` : ''}">${cov ? '' : '♪'}</div>
           <div class="ar-head-col">
             <div class="ar-kicker-row">
               <span class="ar-tag-mono">${kind}</span>
@@ -1812,230 +1695,11 @@ async function renderLibrary() {
   if (p && p.startsWith('ar:')) {
     const ar = artistsById.get(p.slice(3));
     if (!ar) { S.libPage = null; renderLibrary(); return; }
-    const list = artistTracks(ar);
-    const totalSec = list.reduce((s, t) => s + (t.duration || 0), 0);
-    const pic = absUrl(ar.picture || ar.photo || ar.image);
-    const bioParagraphs = Array.isArray(ar.bio)
-      ? ar.bio.filter(Boolean)
-      : (ar.bio ? [String(ar.bio)] : []);
-    const aboutChips = [ar.genre, ar.origin, ar.since ? `${ar.since}-yildan` : ''].filter(Boolean);
-    const knownHits = Array.isArray(ar.known) ? ar.known.filter(Boolean) : [];
-
-    const showAllLimit = 15;
-    let expandedSongs = false;
-    let bioExpanded = false;
-
-    root.innerHTML = `
-      <div class="ar-stage">
-        ${pic ? `<div class="ar-atmo" style="background-image:url('${pic}')"></div>` : ''}
-        <div class="ar-stage-grid">
-          <div class="ar-portrait" style="${pic ? `background-image:url('${pic}')` : ''}">${pic ? '' : esc((ar.name[0] || 'K').toUpperCase())}</div>
-          <div class="ar-head-col">
-            <div class="ar-kicker-row">
-              <span class="ar-tag-mono">IJROCHI</span>
-              ${aboutChips.map((c) => `<span class="ar-meta-dot">·</span><span class="ar-meta-mono">${esc(c)}</span>`).join('')}
-            </div>
-            <h2 class="ar-title">${esc(ar.name)}</h2>
-            ${ar.tagline ? `<div class="ar-tagline">${esc(ar.tagline)}</div>` : ''}
-
-            ${bioParagraphs.length || knownHits.length ? `
-              <div class="ar-bio-inline">
-                <div id="arBioParas">
-                  ${bioParagraphs.slice(0, 1).map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('')}
-                </div>
-                <div id="arBioExtra" hidden>
-                  ${bioParagraphs.slice(1).map((para) => `<p class="ar-bio-p">${esc(para)}</p>`).join('')}
-                  ${knownHits.length ? `
-                    <div class="ar-known-wrap">
-                      <span class="ar-known-lbl">Mashhur xitlari:</span>
-                      <div class="chips">${knownHits.map((k) => `<span class="chip">♪ ${esc(k)}</span>`).join('')}</div>
-                    </div>
-                  ` : ''}
-                  ${ar.pictureSource ? `<div class="ar-pic-src">Rasm manbasi: ${esc(ar.pictureSource)}</div>` : ''}
-                </div>
-                ${(bioParagraphs.length > 1 || knownHits.length) ? `<button type="button" class="btn-link ar-bio-btn" id="arBioToggle">Batafsil ▾</button>` : ''}
-              </div>
-            ` : ''}
-
-            <div class="ar-actions-bar">
-              ${list.length ? `
-                <button type="button" class="btn-primary" id="libPlayAll">▶ Tinglash</button>
-                <button type="button" class="btn-ghost" id="libShuffle">Aralash</button>
-              ` : ''}
-              <span class="ar-stats-inline">${list.length} ta qoʻshiq · ${fmtDurLong(totalSec)}<span id="arMonthlySlot"></span></span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div id="arPopularSlot"></div>
-      <div id="arDiscoSlot"></div>
-
-      ${list.length ? `
-        <div class="ar-sec is-last">
-          <div class="ar-sec-head">
-            <h3 class="ar-sec-title">Barcha qoʻshiqlari <span class="ar-sec-cnt">${list.length}</span></h3>
-            ${list.length > showAllLimit ? `<button type="button" class="btn-link" id="arShowAllBtn">Barchasini koʻrsatish</button>` : ''}
-          </div>
-          <div class="song-list" id="arAllSongsList">${list.slice(0, showAllLimit).map((t) => songRowHtml(t)).join('')}</div>
-        </div>
-      ` : ''}
-    `;
-
-    $('#libPlayAll')?.addEventListener('click', () => playPick(list[0], list, ar.name));
-    $('#libShuffle')?.addEventListener('click', () => {
-      const shuf = [...list].sort(() => Math.random() - 0.5);
-      playPick(shuf[0], shuf, ar.name);
-    });
-    $('#arShowAllBtn', root)?.addEventListener('click', (e) => {
-      expandedSongs = !expandedSongs;
-      const box = $('#arAllSongsList', root);
-      const shown = expandedSongs ? list : list.slice(0, showAllLimit);
-      box.innerHTML = shown.map((t) => songRowHtml(t)).join('');
-      e.target.textContent = expandedSongs ? 'Yigʻish' : 'Barchasini koʻrsatish';
-      bindSongRows(box, list, ar.name);
-    });
-    $('#arBioToggle', root)?.addEventListener('click', (e) => {
-      bioExpanded = !bioExpanded;
-      const extra = $('#arBioExtra', root);
-      if (extra) extra.hidden = !bioExpanded;
-      e.target.textContent = bioExpanded ? 'Yigʻish ▴' : 'Batafsil ▾';
-    });
-    bindSongRows(root, list, ar.name);
-
-    const songIds = list.map((t) => t.id);
-    getRadioMonthly(ar.id, songIds).then((n) => {
-      if (S.libPage !== p || n == null) return;
-      const slot = $('#arMonthlySlot', root);
-      if (slot && n > 0) slot.textContent = ` · Oylik tinglovchilar: ${n}`;
-    });
-
-    getRadioPlays().then((plays) => {
-      if (S.libPage !== p || !list.length) return;
-      const popSlot = $('#arPopularSlot', root);
-      if (!popSlot) return;
-      const ranked = [...list].sort((a, b) => (plays[b.id] || 0) - (plays[a.id] || 0));
-      let popLimit = 5;
-      const drawPopular = () => {
-        const shown = ranked.slice(0, popLimit);
-        popSlot.innerHTML = `
-          <div class="ar-sec">
-            <div class="ar-sec-head">
-              <h3 class="ar-sec-title">Mashhur</h3>
-              ${ranked.length > 5 ? `<button type="button" class="btn-link" id="arPopMore">${popLimit === 5 ? 'Yana 5 ta' : 'Yigʻish'}</button>` : ''}
-            </div>
-            <div class="song-list">${shown.map((t, i) => songRowHtml(t, { num: i + 1, plays: plays[t.id] || 0 })).join('')}</div>
-          </div>
-        `;
-        bindSongRows(popSlot, ranked, ar.name);
-        $('#arPopMore', popSlot)?.addEventListener('click', () => {
-          popLimit = popLimit === 5 ? 10 : 5;
-          drawPopular();
-        });
-      };
-      drawPopular();
-    });
-
-    if (ar.deezer) {
-      getRadioDisco(ar.deezer).then((disco) => {
-        if (S.libPage !== p || !disco?.releases?.length) return;
-        const dSlot = $('#arDiscoSlot', root);
-        if (!dSlot) return;
-        const allRel = disco.releases;
-        const albums = allRel.filter((r) => r.type === 'album');
-        const singles = allRel.filter((r) => r.type === 'single' || r.type === 'ep');
-        const popularRel = [...allRel].sort((a, b) => {
-          const ao = (a.tracks || []).filter((rt) => rt.track && tracks.has(rt.track)).length;
-          const bo = (b.tracks || []).filter((rt) => rt.track && tracks.has(rt.track)).length;
-          return (bo - ao) || ((b.year || 0) - (a.year || 0));
-        });
-        const tabs = [['pop', 'Mashhur', popularRel]];
-        if (albums.length) tabs.push(['alb', `Albomlar (${albums.length})`, albums]);
-        if (singles.length) tabs.push(['sng', `Singl va EP (${singles.length})`, singles]);
-        let curTab = 'pop';
-
-        const drawDisco = () => {
-          const active = tabs.find((x) => x[0] === curTab) || tabs[0];
-          dSlot.innerHTML = `
-            <div class="ar-sec">
-              <div class="ar-sec-head">
-                <h3 class="ar-sec-title">Diskografiya</h3>
-                <div class="u-tabs" style="border-bottom:0">${tabs.map(([k, lbl]) => `<button type="button" class="u-tab ${curTab === k ? 'is-on' : ''}" data-ds="${k}">${lbl}</button>`).join('')}</div>
-              </div>
-              ${renderReleaseCards(active[2].slice(0, 12), ar.id)}
-            </div>
-          `;
-          $$('[data-ds]', dSlot).forEach((b) => b.addEventListener('click', () => { curTab = b.dataset.ds; drawDisco(); }));
-          $$('.rel-card', dSlot).forEach((el) => el.addEventListener('click', () => {
-            S.libPage = `al:${el.dataset.arid}:${el.dataset.rel}`;
-            renderLibrary();
-          }));
-        };
-        drawDisco();
-      });
-    }
+    ArtistPage.render(root,ar);
     return;
   }
 
-  // Library Home
-  const allList = [...tracks.values()];
-  root.innerHTML = `
-    <div class="pg-head">
-      <div>
-        <h2 class="pg-title">Kutubxona</h2>
-        <div class="pg-sub">${S.playlists.length} ta pleylist · ${S.liked.size} ta sevimli · ${kid.acc ? 'Kawaii ID bilan sinxron' : 'Faqat shu kompyuterda'}</div>
-      </div>
-      <button type="button" class="btn-primary" id="libNewPl">+ Yangi pleylist</button>
-    </div>
-
-    <div class="tiles-2">
-      <div class="tile-card" id="tileLiked">
-        <div class="tile-ico"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></div>
-        <div><div class="tile-t">Sevimlilar</div><div class="tile-s">${S.liked.size} ta qoʻshiq</div></div>
-      </div>
-      <div class="tile-card" id="tileAll">
-        <div class="tile-ico"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
-        <div><div class="tile-t">Barcha qoʻshiqlar</div><div class="tile-s">${allList.length} ta qoʻshiq</div></div>
-      </div>
-    </div>
-
-    ${artistsList.length ? `
-      <div class="sec-head" style="margin:22px 0 12px">
-        <div class="sec-h" style="margin:0">Ijrochilar (${artistsList.length})</div>
-        <button type="button" class="btn-link" id="libAllArtists">Barchasini koʻrish ›</button>
-      </div>
-      <div class="ar-row">${artistsList.slice(0, 24).map((a) => `
-        <div class="ar-bubble" data-ar="${esc(a.id)}">
-          <div class="ar-pic" style="${cssBg(a.picture || a.thumb || a.photo || a.image)}"></div>
-          <div class="ar-name">${esc(a.name)}</div>
-        </div>`).join('')}
-      </div>` : ''}
-
-    <div class="sec-h">Pleylistlar</div>
-    <div class="pl-grid">
-      <div class="pl-card" id="plCreateCard">
-        <div class="pl-art new">+</div>
-        <div class="pl-name">Yangi pleylist</div>
-        <div class="pl-sub">Yaratish</div>
-      </div>
-      ${S.playlists.map((pl) => {
-        const arr = pl.tracks || pl.songs || [];
-        return `<div class="pl-card" data-pl="${esc(pl.id)}">
-          ${collageHtml(arr, plCovers.get(pl.id) || pl.cover)}
-          <div class="pl-name">${esc(pl.name)}</div>
-          <div class="pl-sub">${arr.length} ta qoʻshiq</div>
-        </div>`;
-      }).join('')}
-    </div>
-  `;
-
-  $('#libNewPl').addEventListener('click', () => openCreatePlaylistModal());
-  $('#plCreateCard').addEventListener('click', () => openCreatePlaylistModal());
-  $('#tileLiked').addEventListener('click', () => { S.libPage = 'liked'; renderLibrary(); });
-  $('#tileAll').addEventListener('click', () => { S.libPage = 'all'; renderLibrary(); });
-  $('#libAllArtists')?.addEventListener('click', () => { S.libPage = 'artists'; renderLibrary(); });
-  $$('.ar-bubble', root).forEach((el) => el.addEventListener('click', () => { S.libPage = 'ar:' + el.dataset.ar; renderLibrary(); }));
-  $$('.pl-card[data-pl]', root).forEach((el) => el.addEventListener('click', () => { S.libPage = 'pl:' + el.dataset.pl; renderLibrary(); }));
+  Collection.home(root);
 }
 
 /* ───────────── Qidiruv View */
@@ -2043,9 +1707,10 @@ function renderSearch() {
   const root = $('#searchRoot');
   if (!$('#srchInp', root)) {
     root.innerHTML = `
+      <h2 class="pg-title">Qidiruv</h2>
       <div class="srch-hero">
         <svg class="srch-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="text" id="srchInp" placeholder="Qoʻshiq, ijrochi yoki janr qidiring…" value="${esc(S.searchQ)}">
+        <input type="text" id="srchInp" aria-label="Qidiruv" placeholder="Qoʻshiq, ijrochi yoki janr qidiring…" value="${esc(S.searchQ)}">
         <span class="srch-cnt" id="srchCount"></span>
         <button type="button" class="search-clear" id="srchClear" title="Tozalash" ${S.searchQ ? '' : 'hidden'}>×</button>
       </div>
@@ -2056,13 +1721,9 @@ function renderSearch() {
           <button type="button" class="u-tab ${S.searchStation === 'ost' ? 'is-on' : ''}" data-st="ost">OST</button>
           <button type="button" class="u-tab ${S.searchStation === 'riot' ? 'is-on' : ''}" data-st="riot">RIOT</button>
         </div>
-        <div class="srch-sort">
-          <span class="srch-sort-lbl">SARALASH</span>
-          <button type="button" class="srch-sort-btn ${S.searchSort === 'default' ? 'is-on' : ''}" data-sort="default">Standart</button>
-          <button type="button" class="srch-sort-btn ${S.searchSort === 'az' ? 'is-on' : ''}" data-sort="az">A–Z</button>
-          <button type="button" class="srch-sort-btn ${S.searchSort === 'dur' ? 'is-on' : ''}" data-sort="dur">Vaqt</button>
-        </div>
+        <button id="searchFilters" aria-haspopup="dialog" aria-label="Filtrlar" title="Filtrlar">${Fifth.icon('filter')}<b hidden></b></button>
       </div>
+      <div id="appliedFilters"></div>
       <div id="srchRes"></div>
     `;
     const inp = $('#srchInp', root);
@@ -2087,52 +1748,33 @@ function renderSearch() {
       $$('[data-st]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.st === S.searchStation));
       updateSearchResults();
     }));
-    $$('[data-sort]', root).forEach((b) => b.addEventListener('click', () => {
-      S.searchSort = b.dataset.sort;
-      $$('[data-sort]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.sort === S.searchSort));
-      updateSearchResults();
-    }));
+    $('#searchFilters').onclick=()=>Fifth.filterPanel();
   }
   updateSearchResults();
-  setTimeout(() => $('#srchInp', root)?.focus(), 30);
+  setTimeout(() => {if(S.view==='search'&&$('#modalBackdrop').hidden)$('#srchInp',root)?.focus()},30);
 }
 
 function updateSearchResults() {
   const box = $('#srchRes');
   if (!box) return;
   const q = S.searchQ.trim().toLowerCase();
-  let matched = [...tracks.values()].filter((t) => {
-    if (S.searchStation !== 'all' && stationOf(t) !== S.searchStation) return false;
-    if (!q) return true;
-    return t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || (t.category || '').toLowerCase().includes(q);
-  });
-
-  if (S.searchSort === 'az') matched = matched.sort((a, b) => a.title.localeCompare(b.title));
-  else if (S.searchSort === 'dur') matched = matched.sort((a, b) => (a.duration || 0) - (b.duration || 0));
-
+  const matched=Fifth.selectTracks(S);
+  Fifth.showFilters();
   const total = matched.length;
   const shown = matched.slice(0, S.searchLimit);
   const cntEl = $('#srchCount');
   if (cntEl) cntEl.textContent = `${total} ta`;
 
-  let arStrip = [];
-  let arHeading = '';
-  if (q) {
-    arStrip = artistsList.filter((a) =>
-      a.name.toLowerCase().includes(q) || (a.aliases || []).some((al) => al.toLowerCase().includes(q))
-    ).slice(0, 14);
-    arHeading = `IJROCHILAR · ${arStrip.length}`;
-  } else if (artistsList.length) {
-    if (!topArtistsCache.length) rebuildArtistCounts();
-    arStrip = topArtistsCache.slice(0, 14);
-    arHeading = 'MASHHUR IJROCHILAR';
-  }
+  const filtered=Fifth.restricted();
+  const artistIds=filtered?new Set(matched.flatMap(t=>creditedArtists(t.artist).map(a=>a.id))):null;
+  const arStrip=topArtistsCache.filter(a=>(!filtered||artistIds.has(a.id))&&(!q||[a.name,...(a.aliases||[])].some(n=>n.toLowerCase().includes(q)))).slice(0,14);
+  const arHeading=q||filtered?'IJROCHILAR':'MASHHUR IJROCHILAR';
 
   let html = '';
   if (arStrip.length) {
     html += `<div class="set-kicker" style="margin:18px 0 12px">${arHeading}</div><div class="ar-row">${arStrip.map((a) => `
       <div class="ar-bubble" data-ar="${esc(a.id)}">
-        <div class="ar-pic" style="background-image:url('${absUrl(a.picture || a.thumb || a.photo || a.image)}')"></div>
+        ${Studio.portrait(a)}
         <div class="ar-name">${esc(a.name)}</div>
       </div>`).join('')}</div>`;
   }
@@ -2141,6 +1783,15 @@ function updateSearchResults() {
     html += `<div style="display:flex;justify-content:center;margin-top:16px"><button type="button" class="btn-ghost" id="srchMoreBtn">Koʻproq koʻrsatish (${total - shown.length} ta qoldi)</button></div>`;
   }
   box.innerHTML = html;
+  Studio.result(box, q, matched);
+  for(const img of $$('.ar-bubble img',box)){
+    img.onerror=()=>{
+      img.onerror=null;
+      const ar=artistsById.get(img.closest('[data-ar]').dataset.ar);
+      const alt=ar&&safeMediaUrl(artistTracks(ar)[0]?.coverArt);
+      if(alt&&alt!==img.src)img.src=alt;else img.remove();
+    };
+  }
 
   $('#srchMoreBtn', box)?.addEventListener('click', () => {
     S.searchLimit += 100;
@@ -2358,7 +2009,7 @@ function msgHtml(m) {
   const canDel = !!(isMe || kid.you?.admin || kid.you?.owner);
   const canPin = !!(kid.you?.admin || kid.you?.owner);
   const isSticker = m.kind === 'sticker';
-  const ini = esc((m.name || '?').trim().charAt(0).toUpperCase());
+  const ini = esc((Array.from((m.name || '?').trim())[0]||'?').toUpperCase());
   const avHtml = av
     ? `<div class="ch-av" style="${cssBg(av)}" data-who="${esc(m.uid || '')}"></div>`
     : `<div class="ch-av" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${ini}</div>`;
@@ -2532,8 +2183,36 @@ $('#chStickerBtn').addEventListener('click', () => {
   if (!kid.acc) { kidLogin(); return; }
   setStickersOpen($('#chStickers').hidden);
 });
-$('#chInput').addEventListener('input', () => {
-  $('#chForm')?.classList.toggle('has-text', !!$('#chInput').value.trim());
+
+const chatInput=$('#chInput');
+function sizeComposer(){
+  const box=$('#chMsgs');
+  const follow=box.scrollHeight-box.scrollTop-box.clientHeight<40;
+  const scroll=chatInput.scrollTop;
+  chatInput.style.height='auto';
+  const height=chatInput.scrollHeight;
+  chatInput.style.height=`${height}px`;
+  chatInput.style.overflowY=height>chatInput.clientHeight?'auto':'hidden';
+  if(height>chatInput.clientHeight)chatInput.scrollTop=chatInput.selectionEnd===chatInput.value.length?height:scroll;
+  $('#chForm').classList.toggle('has-text',!!chatInput.value.trim());
+  if(follow)box.scrollTop=box.scrollHeight;
+}
+let inputWidth=0;
+new ResizeObserver(entries=>{
+  const width=entries[0].contentRect.width;
+  if(width&&width!==inputWidth)sizeComposer();
+  inputWidth=width;
+}).observe(chatInput);
+chatInput.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+    e.preventDefault();
+    if(!e.repeat)$('.ch-send').click();
+  }
+});
+
+
+chatInput.addEventListener('input', () => {
+  sizeComposer();
   if (!kid.acc || !chatWs || chatWs.readyState !== 1) return;
   const now = Date.now();
   if (now - lastTypingSent > 2500) {
@@ -2543,11 +2222,12 @@ $('#chInput').addEventListener('input', () => {
 });
 
 function sendChat(payload) {
-  if (!kid.acc) { kidLogin(); return; }
-  if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return; }
+  if (!kid.acc) { kidLogin(); return false; }
+  if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return false; }
   chatWs.send(JSON.stringify({ type: 'send', ...payload, reply: replyTo ? Number(replyTo.id) : undefined }));
   replyTo = null;
   $('#chReply').hidden = true;
+  return true;
 }
 
 $('#chForm').addEventListener('submit', (e) => {
@@ -2555,9 +2235,9 @@ $('#chForm').addEventListener('submit', (e) => {
   const inp = $('#chInput');
   const txt = inp.value.trim();
   if (!txt) return;
-  sendChat({ kind: 'text', body: txt });
+  if(!sendChat({ kind: 'text', body: txt }))return;
   inp.value = '';
-  $('#chForm')?.classList.remove('has-text');
+  sizeComposer();
 });
 
 let chatWs = null;
@@ -2837,7 +2517,7 @@ async function syncProgress() {
     store.set('deletedPlaylists', delPl);
     updateLikeUI();
     renderSidebarPlaylists();
-    if (S.view === 'library') renderLibrary();
+    if (S.view === 'library' && !S.libPage?.startsWith('ar:')) renderLibrary();
   } catch {} finally { syncing = false; }
 }
 
@@ -2870,6 +2550,7 @@ function fmtRelTime(ts) {
 
 async function renderProfile(skipFetch = false) {
   const root = $('#profileRoot');
+  const oldScroll=root.scrollTop;
   const listenedSec = store.get('listened', 0);
   const songs = store.get('songs', 0);
   const a = kid.acc;
@@ -2883,9 +2564,8 @@ async function renderProfile(skipFetch = false) {
     .filter((x) => x.tr);
   statEntries.sort((x, y) => (y.plays - x.plays) || (y.sec - x.sec));
 
-  const topTracks = statEntries.length
-    ? statEntries.slice(0, 5)
-    : [...S.liked].slice(0, 5).map((id) => ({ id, plays: 1, sec: 0, last: 0, tr: tracks.get(id) })).filter((x) => x.tr);
+  const counted=statEntries.filter(x=>x.plays>0);
+  const topTracks=counted.slice(0,5);
 
   const recentTracks = statEntries
     .filter((x) => x.last > 0)
@@ -2894,33 +2574,26 @@ async function renderProfile(skipFetch = false) {
 
   // Station breakdown
   const stCounts = { jpop: 0, ost: 0, riot: 0 };
-  const stSource = statEntries.length ? statEntries : [...S.liked].map((id) => ({ plays: 1, tr: tracks.get(id) })).filter((x) => x.tr);
-  for (const item of stSource) {
-    const st = stationOf(item.tr);
-    if (st in stCounts) stCounts[st] += Math.max(1, item.plays || 1);
+  for(const item of counted){
+    const st=stationOf(item.tr);
+    if(st in stCounts)stCounts[st]+=item.plays;
   }
-  const stTotal = Math.max(1, stCounts.jpop + stCounts.ost + stCounts.riot);
+  const stTotal = stCounts.jpop + stCounts.ost + stCounts.riot;
 
   // Top artists
-  const arMap = new Map();
-  for (const item of stSource) {
-    const name = item.tr.artist || '';
-    if (!name) continue;
-    arMap.set(name, (arMap.get(name) || 0) + Math.max(1, item.plays || 1));
+  const arMap=new Map();
+  for(const item of counted){
+    for(const ar of creditedArtists(item.tr.artist)){
+      arMap.set(ar,(arMap.get(ar)||0)+item.plays);
+    }
   }
-  const topArtists = [...arMap.entries()]
-    .sort((x, y) => y[1] - x[1])
-    .slice(0, 6)
-    .map(([name, cnt]) => {
-      const ar = artistsList.find((x) => x.name.toLowerCase() === name.toLowerCase())
-        || artistsList.find((x) => name.toLowerCase().includes(x.name.toLowerCase()));
-      return { name, cnt, ar };
-    });
+  const topArtists=[...arMap].sort((a,b)=>b[1]-a[1]).slice(0,6)
+    .map(([ar,cnt])=>({ar,name:ar.name,cnt}));
 
-  const bannerUrl = pubAcc.banner_url || '';
-  const accentCol = pubAcc.profile_color || 'var(--p)';
+  const bannerUrl = safeMediaUrl(pubAcc.banner_url);
+
   const displayName = a ? (pubAcc.display_name || a.name || a.username) : 'Mehmon';
-  const avatarSrc = pubAcc.avatar_url || a?.avatar || '';
+  const avatarSrc = safeMediaUrl(pubAcc.avatar_url || a?.avatar);
   const kpUntil = pub?.kawaii_pass_until ? fmtDateShort(pub.kawaii_pass_until) : '';
   const joinedAt = pubAcc.created_at ? fmtDateShort(pubAcc.created_at) : '';
 
@@ -2935,10 +2608,10 @@ async function renderProfile(skipFetch = false) {
     <div class="pr-hero">
       <div class="pr-banner-wrap">
         ${bannerUrl ? `<div class="pr-banner-glow" style="background-image:url('${esc(bannerUrl)}')"></div>` : ''}
-        ${bannerUrl ? `<div class="pr-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="pr-banner is-empty" style="--ac:${esc(accentCol)}"></div>`}
+        ${bannerUrl ? `<div class="pr-banner" style="background-image:url('${esc(bannerUrl)}')"></div>` : `<div class="pr-banner is-empty"></div>`}
       </div>
       <div class="pr-id-row">
-        <div class="pr-av" style="${avatarSrc ? `background-image:url('${esc(avatarSrc)}')` : ''}">${avatarSrc ? '' : (displayName[0] || 'K').toUpperCase()}</div>
+        <div class="pr-av" style="${avatarSrc ? `background-image:url('${esc(avatarSrc)}')` : ''}">${avatarSrc ? '' : a ? esc(Array.from(displayName||'K')[0].toUpperCase()) : Tuner.rabbit()}</div>
         <div class="pr-id-col">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <h2 class="pr-name">${esc(displayName)}</h2>
@@ -2979,7 +2652,7 @@ async function renderProfile(skipFetch = false) {
           <span class="pr-mono-val">${pub ? `${xpInto} / ${xpNeed} XP` : '…'}</span>
         </div>
         ${pub ? `
-          <div class="pr-big-val">LEVEL ${pub.level || 1}</div>
+          <div class="pr-big-val">Level ${pub.level || 1}</div>
           <div class="pr-bar"><div class="pr-bar-fill" style="width:${xpPct}%"></div></div>
           <div class="pr-meta-line">
             Umumiy: <b>${pub.xp_total ?? 0} XP</b> · Honor LVL ${pub.honor_level ?? 1} (${esc(pub.honor_name || 'STANDARD')}) · Seriya: <b>${pub.streak_days ?? 0} kun</b> (rekord: ${pub.best_streak ?? 0})
@@ -3001,7 +2674,7 @@ async function renderProfile(skipFetch = false) {
           <div class="pr-meta-line">
             Mavsum <b>#${r.season_id ?? 1}</b> · Honor ball: <b>${pub.honor_points ?? 0}</b>${r.next_label ? ` · Keyingi: <b>${esc(r.next_label)}</b>` : ''}
           </div>
-        ` : `<div class="pr-meta-line">Reyting maʼlumotlari yuklanmoqda…</div>`}
+        ` : `<div class="pr-meta-line">${pub?'Hali reyting yoʻq':'Reyting maʼlumotlari yuklanmoqda…'}</div>`}
       </div>
     </div>` : ''}
 
@@ -3026,26 +2699,14 @@ async function renderProfile(skipFetch = false) {
       </div>
 
       <div class="pr-col">
-        <div class="pr-head-line"><span class="pr-sec-t">Stansiyalar boʻyicha</span></div>
-        <div class="st-bars">
-          ${[['jpop', 'J-POP FM'], ['ost', 'OST FM'], ['riot', 'RIOT FM']].map(([k, lbl]) => {
-            const pct = Math.round((stCounts[k] / stTotal) * 100);
-            return `
-              <div class="st-bar-row">
-                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px">
-                  <span style="font-weight:700">${lbl}</span>
-                  <span style="font-family:var(--mono);font-size:11px;color:var(--fg-50)">${pct}%</span>
-                </div>
-                <div class="pr-bar"><div class="pr-bar-fill" style="width:${pct}%"></div></div>
-              </div>`;
-          }).join('')}
-        </div>
+        <div class="pr-head-line"><span class="pr-sec-t">${stTotal?'Stansiyalar boʻyicha':'Hozir efirda'}</span></div>
+        ${Fifth.stationMix(stCounts,stTotal)}
 
         ${topArtists.length ? `
           <div class="pr-head-line" style="margin-top:24px"><span class="pr-sec-t">Sevimli ijrochilar</span></div>
           <div class="pr-ar-row">
             ${topArtists.map(({ name, cnt, ar }) => {
-              const pic = ar ? absUrl(ar.picture || ar.thumb || ar.photo || ar.image) : '';
+              const pic = ar ? safeMediaUrl(ar.thumb || ar.picture || ar.photo || ar.image) || safeMediaUrl(artistTracks(ar)[0]?.coverArt) : '';
               return `
               <button type="button" class="pr-ar-item" ${ar ? `data-ar="${esc(ar.id)}"` : ''}>
                 <div class="pr-ar-pic" style="${cssBg(pic)}">
@@ -3079,6 +2740,7 @@ async function renderProfile(skipFetch = false) {
     ` : ''}
   `;
 
+  Fifth.profile(root);
   $('#btnLogin', root)?.addEventListener('click', kidLogin);
   $('#btnOpenKid', root)?.addEventListener('click', () => {
     invoke('open_external_url', { url: `https://id.kawaii.uz/u/${encodeURIComponent(a.username || '')}` });
@@ -3106,10 +2768,11 @@ async function renderProfile(skipFetch = false) {
     switchView('library');
   }));
 
+  if(skipFetch)root.scrollTop=oldScroll;
   if (a?.username && !skipFetch) {
     try {
       const [st, txt] = await invoke('kid_public', { username: a.username });
-      if (st === 200) {
+      if (st === 200 && kid.acc?.username === a.username) {
         kid.pub = JSON.parse(txt);
         if (S.view === 'profile') renderProfile(true);
       }
@@ -3123,7 +2786,7 @@ function renderSettings() {
   const root = $('#settingsRoot');
   const wBadge = liveWeather
     ? `${liveWeather.city} · ${Math.round(liveWeather.temp)}°C · ${WEATHER_LABELS[liveWeather.kind] || liveWeather.kind}`
-    : 'Joylashuv aniqlanmoqda…';
+    : '';
 
   const shownScenes = SCENE_THEMES.filter(([, , , , isAnim, cat]) => (
     S.sceneFilter === 'all' || (S.sceneFilter === 'anim' ? isAnim : cat === S.sceneFilter)
@@ -3131,69 +2794,7 @@ function renderSettings() {
 
   let bodyHtml = '';
   if (S.settingsTab === 'look') {
-    bodyHtml = `
-      <div class="set-block">
-        <div class="set-sec-head">
-          <div>
-            <div class="set-t">Ilova rangi</div>
-            <div class="set-d">Kawaii ekotizimi servislari rangi</div>
-          </div>
-        </div>
-        <div class="color-row">
-          ${ACCENT_THEMES.map((ac) => `
-            <button type="button" class="color-item ${S.accent === ac.id ? 'is-on' : ''}" data-ac="${ac.id}" style="--sw:${ac.hex}">
-              <span class="color-swatch"></span>
-              <span class="color-name">${ac.name}</span>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="set-block">
-        <div class="set-sec-head">
-          <div>
-            <div class="set-t">Tasvir uslubi</div>
-            <div class="set-d">Orqa fon grafikasi va tekstura turi</div>
-          </div>
-        </div>
-        <div class="style-grid">
-          <button type="button" class="style-tile ${S.renderStyle === 'ascii' ? 'is-on' : ''}" data-rs="ascii">
-            <div class="style-prev is-ascii" aria-hidden="true">
-              <span>@ # % * + : .</span>
-              <span>% * : . @ # %</span>
-              <span>+ : @ # % * .</span>
-            </div>
-            <div class="style-name">ASCII Art</div>
-            <div class="style-sub">Rangli belgilar</div>
-          </button>
-          <button type="button" class="style-tile ${S.renderStyle === 'dots' ? 'is-on' : ''}" data-rs="dots">
-            <div class="style-prev is-dots" aria-hidden="true"></div>
-            <div class="style-name">LED nuqta</div>
-            <div class="style-sub">Piksel toʻri</div>
-          </button>
-          <button type="button" class="style-tile ${S.renderStyle === 'clean' ? 'is-on' : ''}" data-rs="clean">
-            <div class="style-prev is-clean" aria-hidden="true"></div>
-            <div class="style-name">Asl (HD)</div>
-            <div class="style-sub">Toza tasvir</div>
-          </button>
-        </div>
-      </div>
-
-      <div class="set-block is-last">
-        <div class="set-inline">
-          <div>
-            <div class="set-t">Fon qoraytirish</div>
-            <div class="set-d">Yorugʻ fonlarda matn oʻqilishini sozlash</div>
-          </div>
-          <div class="dim-ctl">
-            <svg class="dim-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2"/></svg>
-            <input type="range" id="setDimRange" class="dim-slider" min="15" max="80" step="1" value="${S.scrimDim}">
-            <svg class="dim-ico" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-            <span class="dim-val" id="setDimVal">${S.scrimDim}%</span>
-          </div>
-        </div>
-      </div>
-    `;
+    bodyHtml = Studio.appearance();
   } else if (S.settingsTab === 'scenes') {
     bodyHtml = `
       <div class="set-block is-last">
@@ -3241,53 +2842,7 @@ function renderSettings() {
       clouds: '<svg viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>',
       off: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="9" y1="12" x2="15" y2="12"/></svg>',
     };
-    const WEATHER_ICONS = {
-      auto: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-      clear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2"/></svg>',
-      cloudy: '<svg viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>',
-      rain: '<svg viewBox="0 0 24 24"><path d="M16 13a4 4 0 0 0-8 0"/><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><line x1="8" y1="19" x2="7" y2="22"/><line x1="12" y1="19" x2="11" y2="22"/><line x1="16" y1="19" x2="15" y2="22"/></svg>',
-      snow: '<svg viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/><line x1="20.7" y1="7" x2="3.3" y2="17"/></svg>',
-      storm: '<svg viewBox="0 0 24 24"><path d="M19 16.9A5 5 0 0 0 18 7h-1.3a8 8 0 1 0-11.6 9"/><polyline points="13 11 9 17 15 17 11 23"/></svg>',
-      fog: '<svg viewBox="0 0 24 24"><line x1="3" y1="8" x2="21" y2="8"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="3" y1="16" x2="21" y2="16"/></svg>',
-    };
-    bodyHtml = `
-      <div class="atmo-strip">
-        <span class="atmo-live-dot"></span>
-        <span>${esc(wBadge)}</span>
-      </div>
-
-      <div class="set-block">
-        <div class="set-sec-head">
-          <div>
-            <div class="set-t">Fon sahnasi va kun vaqti</div>
-          </div>
-        </div>
-        <div class="atmo-grid">
-          ${SCENE_MODES.map(([k, lbl]) => `
-            <button type="button" class="atmo-tile ${S.sceneMode === k ? 'is-on' : ''}" data-sc="${k}">
-              <span class="atmo-ico">${SCENE_ICONS[k] || ''}</span>
-              <span class="atmo-lbl">${lbl}</span>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="set-block is-last">
-        <div class="set-sec-head">
-          <div>
-            <div class="set-t">Ob-havo effekti</div>
-          </div>
-        </div>
-        <div class="atmo-grid">
-          ${WEATHER_MODES.map(([k, lbl]) => `
-            <button type="button" class="atmo-tile ${S.weatherOverride === k ? 'is-on' : ''}" data-wt="${k}">
-              <span class="atmo-ico">${WEATHER_ICONS[k] || ''}</span>
-              <span class="atmo-lbl">${lbl}</span>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-    `;
+    bodyHtml = Tuner.atmosphere(SCENE_ICONS);
   } else {
     const remMs = S.sleepUntil ? Math.max(0, S.sleepUntil - Date.now()) : 0;
     const sleepText = remMs > 0
@@ -3327,32 +2882,10 @@ function renderSettings() {
     `;
   }
 
-  root.innerHTML = `
-    <div class="set-shell">
-      <aside class="set-rail">
-        <div class="set-rail-top">
-          <div class="set-rail-title">Sozlamalar</div>
-          <nav class="set-rail-nav">
-            ${[['01', 'look', 'Koʻrinish'], ['02', 'scenes', 'Sahnalar'], ['03', 'atmo', 'Atmosfera'], ['04', 'system', 'Tizim']].map(([num, k, lbl]) => `
-              <button type="button" class="set-rail-btn ${S.settingsTab === k ? 'is-on' : ''}" data-stab="${k}">
-                <span class="set-rail-num">${num}</span>
-                <span>${lbl}</span>
-              </button>
-            `).join('')}
-          </nav>
-        </div>
-        <div class="set-rail-foot">
-          <div>KR-01 · v${VERSION}</div>
-          <div id="setWeatherBadge">${esc(wBadge)}</div>
-          <div>${kid.acc ? 'KAWAII ID · FAOL' : 'MEHMON REJIMI'}</div>
-        </div>
-      </aside>
-      <div class="set-main">${bodyHtml}</div>
-    </div>
-  `;
-
+  Studio.settings(root, bodyHtml, wBadge);
   $$('[data-stab]', root).forEach((b) => b.addEventListener('click', () => {
     S.settingsTab = b.dataset.stab;
+    root.scrollTop = 0;
     renderSettings();
   }));
 
@@ -3364,6 +2897,7 @@ function renderSettings() {
   }));
 
   $$('[data-rs]', root).forEach((b) => b.addEventListener('click', () => {
+    if (['off','clouds'].includes(S.sceneMode)) { S.sceneMode='live'; store.set('sceneMode',S.sceneMode); }
     S.renderStyle = b.dataset.rs;
     store.set('renderStyle', S.renderStyle);
     $$('[data-rs]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.rs === S.renderStyle));
@@ -3378,7 +2912,8 @@ function renderSettings() {
       store.set('scrimDim', S.scrimDim);
       $('#setDimVal', root).textContent = `${S.scrimDim}%`;
       dimRange.style.setProperty('--vol-pct', (((S.scrimDim - 15) / 65) * 100).toFixed(1) + '%');
-      applyTheme();
+      document.documentElement.style.setProperty('--scrim-dim',S.scrimDim/100);
+      $('#previewStage')?.style.setProperty('--shade',S.scrimDim/100);
     });
   }
 
@@ -3464,18 +2999,6 @@ function renderSettings() {
     reader.readAsDataURL(file);
   });
 
-  $$('[data-sc]', root).forEach((b) => b.addEventListener('click', () => {
-    S.sceneMode = b.dataset.sc;
-    store.set('sceneMode', S.sceneMode);
-    $$('[data-sc]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.sc === S.sceneMode));
-    applyTheme();
-  }));
-  $$('[data-wt]', root).forEach((b) => b.addEventListener('click', () => {
-    S.weatherOverride = b.dataset.wt;
-    store.set('weatherOverride', S.weatherOverride);
-    $$('[data-wt]', root).forEach((x) => x.classList.toggle('is-on', x.dataset.wt === S.weatherOverride));
-    applyTheme();
-  }));
   $$('[data-sleep]', root).forEach((b) => b.addEventListener('click', () => {
     const m = parseInt(b.dataset.sleep, 10);
     activeSleepMin = m;
@@ -3489,15 +3012,17 @@ function renderSettings() {
 
 /* ───────────── Hotkeys & Tray Events */
 window.addEventListener('keydown', (e) => {
-  const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.code === 'KeyF')) {
     e.preventDefault();
     switchView('search');
     return;
   }
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
   if (e.key === 'F11') { e.preventDefault(); invoke('window_action', { action: 'fullscreen' }); return; }
+  if (e.key === 'Escape' && !$('#modalBackdrop').hidden) { closeModal(); return; }
   if (e.key === 'Escape') { closeModal(); setStickersOpen(false); if (S.focus) toggleFocus(false); if (S.karaoke) toggleKaraoke(false); if (S.view !== 'efir') switchView('efir'); return; }
-  if (inInput) return;
+  if (inInput || e.metaKey || e.ctrlKey || e.altKey || (e.code === 'Space' && document.activeElement?.matches('button:focus-visible'))) return;
 
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if (e.key === '1') tuneStation('jpop');
@@ -3569,10 +3094,11 @@ async function hydrateBlobs() {
   let plChanged = false;
   for (const pl of S.playlists) {
     if (pl.cover) {
-      await blobDB.set('plCover:' + pl.id, pl.cover);
       plCovers.set(pl.id, pl.cover);
-      delete pl.cover;
-      plChanged = true;
+      if(await blobDB.set('plCover:' + pl.id, pl.cover)){
+        delete pl.cover;
+        plChanged = true;
+      }
     } else {
       const c = await blobDB.get('plCover:' + pl.id);
       if (c) plCovers.set(pl.id, c);
@@ -3589,6 +3115,7 @@ async function hydrateBlobs() {
 
 /* ───────────── Boot */
 (async function boot() {
+  Studio.init();
   applyTheme();
   await hydrateBlobs();
 
@@ -3606,7 +3133,8 @@ async function hydrateBlobs() {
   requestAnimationFrame(frame);
 
   await loadTracks();
-  loadArtists();
+  Studio.refreshCatalog();
+  loadArtists().then(() => Studio.refreshCatalog());
   loadStickers();
   refreshWeather();
   setInterval(refreshWeather, 15 * 60 * 1000);

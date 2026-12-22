@@ -1,0 +1,21 @@
+{
+  "app": {
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "mac-tray-events",
+          "windows": ["main"],
+          "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "createUpdaterArtifacts": false,
+    "category": "Music",
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

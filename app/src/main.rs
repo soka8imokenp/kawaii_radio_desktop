@@ -376,7 +376,13 @@ fn open_external(url: &str, allow_tg: bool) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(u.as_str()).spawn();
+        #[cfg(target_os = "macos")]
+        let opener = "/usr/bin/open";
+        #[cfg(not(target_os = "macos"))]
+        let opener = "xdg-open";
+        if std::process::Command::new(opener).arg(u.as_str()).spawn().is_err() {
+            return false;
+        }
     }
     true
 }
@@ -689,7 +695,7 @@ async fn get_weather() -> Result<serde_json::Value, String> {
         }
 
         let url = format!(
-            "https://api.open-meteo.com/v1/forecast?latitude={lat:.4}&longitude={lon:.4}&current=temperature_2m,weather_code,is_day,cloud_cover&timezone=auto"
+            "https://api.open-meteo.com/v1/forecast?latitude={lat:.4}&longitude={lon:.4}&current=temperature_2m,weather_code,is_day,cloud_cover,precipitation,wind_speed_10m,wind_direction_10m&timezone=auto"
         );
         let r = agent.get(&url).set("User-Agent", "KawaiiRadioDesk").call().map_err(|e| format!("{e}"))?;
         let w: serde_json::Value = r.into_json().map_err(|e| format!("{e}"))?;
@@ -711,6 +717,10 @@ async fn get_weather() -> Result<serde_json::Value, String> {
             "temp": temp,
             "code": code,
             "isDay": is_day,
+            "wind": cur["wind_speed_10m"],
+            "direction": cur["wind_direction_10m"],
+            "cloud": cur["cloud_cover"],
+            "precipitation": cur["precipitation"],
             "kind": kind
         }))
     })
@@ -903,6 +913,17 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Kawaii Radio could not start");
+        .build(tauri::generate_context!())
+        .expect("Kawaii Radio could not start")
+        .run(|_app, _event| {
+            // Restore the window from the Dock after hiding it via the tray.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
+                if let Some(w) = _app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }
+        });
 }
