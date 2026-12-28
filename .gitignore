@@ -16,3 +16,7 @@ design/blend/*.bak
 
 # the builds are published to radio.kawaii.uz (native/publish.ps1), not kept in git
 dist/KawaiiRadio-*
+
+/app/release-verify/target/
+/dist/.stage-*/
+/dist/latest.json.tmp

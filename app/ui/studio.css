@@ -184,3 +184,8 @@ body:not(.is-karaoke) .scrim-left{background:linear-gradient(to right,#060810bd,
  #settingsRoot .looks button{height:62px;aspect-ratio:auto}
  #settingsRoot .tuneLine{min-height:42px}
 }
+
+.releaseActions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:22px}
+.releaseActions .buildTag{margin:0 auto 0 0}
+#versionStatus{font-size:13px;color:var(--muted)}
+.releaseNotes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto}

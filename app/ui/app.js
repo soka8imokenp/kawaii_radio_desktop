@@ -2,7 +2,7 @@
 'use strict';
 
 const API = 'https://radio.kawaii.uz';
-const VERSION = '0.9.0-test.1';
+const VERSION = '0.9.0';
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
 const tauri = window.__TAURI__;
@@ -3116,6 +3116,7 @@ async function hydrateBlobs() {
 /* ───────────── Boot */
 (async function boot() {
   Studio.init();
+  RadioUpdates.start();
   applyTheme();
   await hydrateBlobs();
 

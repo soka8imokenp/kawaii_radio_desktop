@@ -593,7 +593,7 @@ async fn kid_public(username: String) -> Result<(u16, String), String> {
     .map_err(|e| format!("{e}"))?
 }
 
-/* ───────── updates: dist/latest.json in the GitHub repo, the installer signed with our updater key */
+/* ───────── Yangilanish: radio.kawaii.uz/files/desk/latest.json va imzolangan paketlar */
 
 /// Is there a newer version? Some({version, notes}) or None.
 #[tauri::command]
@@ -608,11 +608,14 @@ async fn update_check(app: tauri::AppHandle) -> Result<Option<serde_json::Value>
 
 /// Download, verify the signature, install (the passive NSIS installer) and start the new version.
 #[tauri::command]
-async fn update_install(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
+async fn update_install(app: tauri::AppHandle, window: WebviewWindow, version: String) -> Result<(), String> {
     use tauri::Emitter;
     use tauri_plugin_updater::UpdaterExt;
     let up = app.updater().map_err(|e| format!("{e}"))?;
-    let Some(u) = up.check().await.map_err(|e| format!("{e}"))? else { return Ok(()) };
+    let u = up.check().await.map_err(|e| format!("{e}"))?.ok_or("Yangilanish topilmadi")?;
+    if u.version != version {
+        return Err("Versiya oʻzgardi, qayta tekshiring".into());
+    }
     let mut got: u64 = 0;
     let w = window.clone();
     u.download_and_install(

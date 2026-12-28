@@ -1,12 +1,13 @@
-# Publishes the version in dist/ to radio.kawaii.uz: the builds, the Linux installer script and the signed manifest
-# go into the bucket's desk/ (the installed apps update from there; the page links to /download/...).
-# Run after release.py and release_linux.sh:
-#   powershell -ExecutionPolicy Bypass -File D:\kawaii_radio_exe\native\publish.ps1
+# Faqat barcha platformalar va imzolar tekshirilgandan keyin nashr qilish.
+param([switch]$AdHocMac)
 $ErrorActionPreference = "Stop"
 $dist = Join-Path (Split-Path $PSScriptRoot) "dist"
-$cloud = "D:\kawaii_radio_app\cloud"
-$j = Get-Content (Join-Path $dist "latest.json") -Raw | ConvertFrom-Json
-$names = $j.platforms.PSObject.Properties | ForEach-Object { ($_.Value.url -split '/')[-1] }
+$cloud = if ($env:KR_CLOUD_DIR) { $env:KR_CLOUD_DIR } else { "D:\kawaii_radio_app\cloud" }
+$check = Join-Path (Split-Path $PSScriptRoot) "app\prepare_release.py"
+if ($AdHocMac) { python $check --verify --adhoc-mac } else { python $check --verify }
+if ($LASTEXITCODE -ne 0) { throw "Reliz tekshiruvdan o'tmadi" }
+$j = Get-Content (Join-Path $dist "latest.json") -Encoding UTF8 -Raw | ConvertFrom-Json
+$names = $j.platforms.PSObject.Properties | ForEach-Object { ($_.Value.url -split '/')[-1] } | Sort-Object -Unique
 Push-Location $cloud
 try {
   foreach ($n in $names) {
