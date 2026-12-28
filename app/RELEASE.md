@@ -1,8 +1,9 @@
 # Kawaii Radio 0.9.0 ni chiqarish
 
 Studio 7 manbasi `app/` da. `native/` katalogidagi 0.8.5 eski mijoz uchun.
-Ikkala repoda ham `develop` ni tekshirib, reliz vaqti kelganda `main` ga birlashtiring.
-Birlashtirishning o‘zi Worker va R2 fayllarini yangilamaydi.
+Reliz uchun ikkita repo kerak — `soka8imokenp/kawaii_radio_desktop` va `syntxme/kawaii-radio`.
+Ikkalasida ham `develop` ni tekshirib, reliz vaqti kelganda `main` ga birlashtiring.
+Saytni chiqarish va R2 ga fayllarni yuklash alohida bajariladi.
 Barcha paketlarni bir xil kod va versiyadan oling. Avval sinov kompyuterlarida
 Windows va Linux da eski mijozdan yangilashni, macOS da DMG dan o‘rnatishni sinang.
 
@@ -30,7 +31,8 @@ Rust, Python 3.9+ va Node.js 22+ kerak. Buyruqlar repo ildizidan bajariladi.
 
 Windows da `KR_UPDATER_KEY` ga mavjud yangilash kaliti yo‘lini bering
 (standart joyi `%USERPROFILE%\kawaii-keys\desk-updater.key`).
-`KR_CLOUD_DIR` boshqa repodagi `cloud` papkasiga ishora qiladi.
+Reliz kompyuterida Wrangler 4 (`npm install -g wrangler@4`) va `kawaii-radio`
+R2 omboriga yozish huquqi kerak. `wrangler whoami` orqali hisobni tekshiring.
 Quyidagi buyruqlar mahalliy imzolarni va versiyani tekshiradi.
 
 ```powershell
@@ -40,13 +42,14 @@ python app/prepare_release.py --verify
 
 Faqat reliz tasdiqlangach quyidagilarni bajaring.
 
-1. `kawaii_radio_app/cloud` ichida `npm ci`, `npm run typecheck`, `npm test`,
-   so‘ng `npm run deploy`. Eski manifest bilan Mac tugmasi yashirin qoladi.
+1. Saytni `syntxme/kawaii-radio` dagi `deploy/README.md` bo‘yicha chiqaring.
+   Sayt DMG manzilini bevosita desktop manifestidan ham oladi. Paket versiyasi
+   va haqiqiy hajmi mos kelganda Mac tugmasi chiqadi. Worker o‘zgarishi shart emas.
 2. Desktop repoda `powershell -File native/publish.ps1`. Imzolar qaytadan
    tekshiriladi, olti fayl va Linux skripti yuklanadi. Eng oxirida
    `desk/latest.json` yangilanadi. Ikkala Mac arxitekturasi bir xil tar.gz oladi.
 3. [Manifest](https://radio.kawaii.uz/files/desk/latest.json),
-   [yuklash ma’lumotlari](https://radio.kawaii.uz/download/info) va
+   [Windows va Linux paketlari](https://radio.kawaii.uz/download/info) va
    [sayt](https://radio.kawaii.uz/apps) orqali versiya, beshta yuklash tugmasi
    va SHA-256 qiymatlarini solishtiring. Kesh yangilanishi uch daqiqagacha davom etishi mumkin.
 4. GitHub orqali yangilanadigan eng eski mijozlar uchun R2 tekshirilgach
