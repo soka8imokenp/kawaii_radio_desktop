@@ -2,7 +2,7 @@
 'use strict';
 
 const API = 'https://radio.kawaii.uz';
-const VERSION = '0.9.1';
+const VERSION = '0.9.2';
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
 const tauri = window.__TAURI__;
@@ -1900,6 +1900,7 @@ const STICKER_KEY_RE = /^[a-zA-Z0-9_-]{4,32}$/;
 const QUICK_REACT = ['❤️', '🔥', '😂', '😭', '👍'];
 
 let kchatOnline = false;
+let kchatReady = false;
 let kchatYou = { kawaii_id: null, role: 'guest', can_write: false, muted_until: null, mute_reason: null };
 let kchatRoom = { slow_mode: 0, locked: false, pin: null };
 let kchatHasMore = false;
@@ -1998,7 +1999,7 @@ function updateChatAuthUI() {
   const canWrite = signedIn && kchatYou.can_write && !locked;
 
   if (form) form.hidden = !canWrite;
-  if (gate) gate.hidden = canWrite;
+  if (gate) gate.hidden = canWrite || !kchatReady;
   if (gateSpan && gateBtn) {
     if (!signedIn) {
       gateSpan.textContent = kid.acc
@@ -2521,6 +2522,7 @@ function handleKchatFrame(raw) {
   switch (m.type) {
     case 'welcome': {
       kchatOnline = true;
+      kchatReady = true;
       kchatLoadingOlder = false;
       kchatYou = m.you || { kawaii_id: null, role: 'guest', can_write: false };
       kchatRoom = m.room || { slow_mode: 0, locked: false, pin: null };

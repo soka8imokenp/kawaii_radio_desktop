@@ -573,8 +573,8 @@ async fn kid_api(app: tauri::AppHandle, path: String, uid: String, key: String, 
 /* ───────────── Kawaii Chat (wss://chat.kawaii.uz/v1/ws) — umumiy ekotizim chati */
 
 const KCHAT_WS: &str = "wss://chat.kawaii.uz/v1/ws";
-const KCHAT_SITE: &str = "https://chat.kawaii.uz/";
-const KID_SITE: &str = "https://id.kawaii.uz/";
+const KCHAT_SITE: &str = "https://chat.kawaii.uz/v1/ws";
+const KID_REFRESH_URL: &str = "https://id.kawaii.uz/auth/refresh";
 
 enum KchatCmd {
     Send(String),
@@ -610,15 +610,35 @@ fn kchat_jwt_exp(tok: &str) -> i64 {
 fn kchat_webview_cookies(app: &tauri::AppHandle, url_str: &str) -> Vec<(String, String)> {
     let Ok(url) = url_str.parse::<tauri::Url>() else { return Vec::new() };
     let Some(w) = app.get_webview_window("main") else { return Vec::new() };
-    w.cookies_for_url(url)
+    let mut out: Vec<(String, String)> = w
+        .cookies_for_url(url)
         .unwrap_or_default()
         .into_iter()
         .map(|c| (c.name().to_string(), c.value().to_string()))
-        .collect()
+        .collect();
+    if out.is_empty() {
+        let host = url_str
+            .trim_start_matches("https://")
+            .split('/')
+            .next()
+            .unwrap_or("");
+        if let Ok(all) = w.cookies() {
+            for c in all {
+                let dom = c.domain().unwrap_or("").trim_start_matches('.');
+                if !dom.is_empty() && (host == dom || host.ends_with(&format!(".{dom}"))) {
+                    out.push((c.name().to_string(), c.value().to_string()));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn kchat_refresh_jwt(app: &tauri::AppHandle) -> Option<String> {
-    let id_cookies = kchat_webview_cookies(app, KID_SITE);
+    let mut id_cookies = kchat_webview_cookies(app, KID_REFRESH_URL);
+    if id_cookies.is_empty() {
+        id_cookies = kchat_webview_cookies(app, "https://id.kawaii.uz/");
+    }
     if id_cookies.is_empty() {
         return None;
     }
@@ -634,21 +654,23 @@ fn kchat_refresh_jwt(app: &tauri::AppHandle) -> Option<String> {
         .timeout(std::time::Duration::from_secs(10))
         .build();
     let resp = agent
-        .post("https://id.kawaii.uz/auth/refresh")
+        .post(KID_REFRESH_URL)
         .set("Cookie", &cookie_hdr)
         .set("User-Agent", "KawaiiRadioDesk")
+        .set("Accept-Language", "uz")
         .call()
         .ok()?;
+    let mut fresh_jwt = None;
     for sc in resp.all("Set-Cookie") {
         let first = sc.split(';').next().unwrap_or("").trim();
         if let Some(val) = first.strip_prefix("kawaii_id=") {
             if !val.is_empty() && kchat_jwt_exp(val) > kchat_now_sec() {
                 *KCHAT_JWT.lock().unwrap() = Some(val.to_string());
-                return Some(val.to_string());
+                fresh_jwt = Some(val.to_string());
             }
         }
     }
-    None
+    fresh_jwt
 }
 
 fn kchat_get_jwt(app: &tauri::AppHandle, force_refresh: bool) -> Option<String> {
