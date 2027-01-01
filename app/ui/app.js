@@ -460,17 +460,41 @@ function renderVolumeUI() {
 
 const vinyl = new window.VinylDisc($('#vinylCanvas'));
 const pixelBar = new window.PixelBar($('#pixelBar'), (pct) => {
+  if (window.KawaiiConnect?.isRemote()) {
+    const pb = window.KawaiiConnect.getState().playback;
+    const durMs = pb?.duration_ms || ((cur?.track?.duration || 0) * 1000);
+    if (pb?.mode === 'pick' && durMs > 0) {
+      window.KawaiiConnect.sendCmd({ action: 'seek', position_ms: Math.round(pct * durMs) });
+    }
+    return;
+  }
   if (S.mode !== 'pick' || !cur || !audio.duration) return;
   audio.currentTime = pct * audio.duration;
+  window.KawaiiConnect?.report(false);
 });
 
-function setVolume(v) {
-  S.volume = Math.max(0, Math.min(1, v));
+let connectVolTimer = null;
+function setVolume(v, fromRemote = false) {
+  const clamped = Math.max(0, Math.min(1, v));
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    S.volume = clamped;
+    S.muted = clamped === 0;
+    document.body.classList.toggle('is-muted', S.muted);
+    renderVolumeUI();
+    clearTimeout(connectVolTimer);
+    connectVolTimer = setTimeout(() => window.KawaiiConnect.sendCmd({ action: 'volume', volume: clamped }), 80);
+    return;
+  }
+  S.volume = clamped;
   S.muted = S.volume === 0;
   audio.volume = S.muted ? 0 : S.volume;
   document.body.classList.toggle('is-muted', S.muted);
   store.set('volume', S.volume);
   renderVolumeUI();
+  if (!fromRemote) {
+    clearTimeout(connectVolTimer);
+    connectVolTimer = setTimeout(() => window.KawaiiConnect?.report(false), 180);
+  }
 }
 renderVolumeUI();
 
@@ -714,7 +738,11 @@ function setMode(want) {
 
 Tuner.bindMode();
 
-async function tuneStation(st, force = false) {
+async function tuneStation(st, force = false, fromRemote = false) {
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    window.KawaiiConnect.sendCmd({ action: 'station', station: st });
+    return;
+  }
   S.mode = 'live';
   if (st !== S.station || !schedule.slots.length || force) {
     S.station = st;
@@ -724,6 +752,7 @@ async function tuneStation(st, force = false) {
   }
   updateModeUI();
   tune(true);
+  if (!fromRemote && S.playing) window.KawaiiConnect?.report(true);
 }
 
 $$('#stationTabs .st-tab').forEach((b) => {
@@ -763,9 +792,15 @@ function tune(force) {
   }
 }
 
-function playPick(t, list, label) {
+function playPick(t, list, label, fromRemote = false) {
   if (!t) return;
-  if (!hasKp()) {
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    const q = (Array.isArray(list) && list.length ? list : [t]).map((x) => x.id).slice(0, 200);
+    const qi = Math.max(0, q.indexOf(t.id));
+    window.KawaiiConnect.sendCmd({ action: 'play_track', track_id: t.id, queue: q, queue_index: qi });
+    return;
+  }
+  if (!fromRemote && !hasKp()) {
     toast("O'Z TANLOVIM · KAWAII PASS KERAK");
     return;
   }
@@ -790,13 +825,19 @@ function playPick(t, list, label) {
   updateModeUI();
   onTrack(t);
   syncListening();
+  window.KawaiiConnect?.report(true);
 }
 
-function playNextTrack(fromEnded = false) {
+function playNextTrack(fromEnded = false, fromRemote = false) {
+  if (!fromRemote && !fromEnded && window.KawaiiConnect?.isRemote()) {
+    window.KawaiiConnect.sendCmd({ action: 'next' });
+    return;
+  }
   if (S.mode !== 'pick' || !pickQueue.length) return;
   if (fromEnded && S.repeat === 'one') {
     audio.currentTime = 0;
     audio.play().catch(() => {});
+    window.KawaiiConnect?.report(false);
     return;
   }
   const idx = cur ? pickQueue.findIndex((t) => t.id === cur.track.id) : -1;
@@ -810,35 +851,60 @@ function playNextTrack(fromEnded = false) {
       document.body.classList.remove('is-playing');
       document.body.classList.add('is-paused');
       syncListening();
+      window.KawaiiConnect?.report(false);
       return;
     }
     nextIdx = 0;
   }
-  playPick(pickQueue[nextIdx], pickQueue);
+  playPick(pickQueue[nextIdx], pickQueue, undefined, fromRemote);
 }
 
-function playPrevTrack() {
+function playPrevTrack(fromRemote = false) {
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    window.KawaiiConnect.sendCmd({ action: 'prev' });
+    return;
+  }
   if (S.mode !== 'pick' || !pickQueue.length) return;
-  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (audio.currentTime > 3) {
+    audio.currentTime = 0;
+    window.KawaiiConnect?.report(false);
+    return;
+  }
   const idx = cur ? pickQueue.findIndex((t) => t.id === cur.track.id) : 0;
-  playPick(pickQueue[(idx - 1 + pickQueue.length) % pickQueue.length], pickQueue);
+  playPick(pickQueue[(idx - 1 + pickQueue.length) % pickQueue.length], pickQueue, undefined, fromRemote);
 }
 
-function toggleShuffle() {
+function toggleShuffle(fromRemote = false) {
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    window.KawaiiConnect.sendCmd({ action: 'shuffle', value: !S.shuffle });
+    return;
+  }
   S.shuffle = !S.shuffle;
   store.set('shuffle', S.shuffle);
   updatePlaybackControlsUI();
   toast(S.shuffle ? 'ARALASH IJRO · YOQILDI' : "ARALASH IJRO · O'CHIRILDI");
+  window.KawaiiConnect?.report(false);
 }
 
-function cycleRepeat() {
-  S.repeat = S.repeat === 'off' ? 'all' : (S.repeat === 'all' ? 'one' : 'off');
+function cycleRepeat(fromRemote = false) {
+  const nextVal = S.repeat === 'off' ? 'all' : (S.repeat === 'all' ? 'one' : 'off');
+  const nextNum = nextVal === 'one' ? 2 : (nextVal === 'all' ? 1 : 0);
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    window.KawaiiConnect.sendCmd({ action: 'repeat', value: nextNum });
+    return;
+  }
+  S.repeat = nextVal;
   store.set('repeat', S.repeat);
   updatePlaybackControlsUI();
   toast(S.repeat === 'one' ? 'TAKRORLASH · BITTA' : (S.repeat === 'all' ? 'TAKRORLASH · HAMMASI' : "TAKRORLASH · O'CHIQ"));
+  window.KawaiiConnect?.report(false);
 }
 
-function togglePlay() {
+function togglePlay(fromRemote = false) {
+  if (!fromRemote && window.KawaiiConnect?.isRemote()) {
+    window.KawaiiConnect.sendCmd({ action: 'toggle' });
+    return;
+  }
   S.playing = !S.playing;
   document.body.classList.toggle('is-playing', S.playing);
   document.body.classList.toggle('is-paused', !S.playing);
@@ -846,7 +912,7 @@ function togglePlay() {
     if (S.mode === 'pick') {
       if (!cur) {
         if (!pickQueue.length) pickQueue = defaultPickQueue();
-        if (pickQueue.length) playPick(pickQueue[0], pickQueue);
+        if (pickQueue.length) playPick(pickQueue[0], pickQueue, undefined, fromRemote);
       } else audio.play().catch(() => {});
     } else {
       tune(true);
@@ -856,6 +922,7 @@ function togglePlay() {
     audio.pause();
   }
   syncListening();
+  window.KawaiiConnect?.report(S.playing);
 }
 
 $('#btnPlay').addEventListener('click', togglePlay);
@@ -2423,10 +2490,12 @@ async function kidMe() {
       kid.acc = j.account || j.acc || j;
       store.set('kidAcc', kid.acc);
       updateAccountUI();
+      window.KawaiiConnect?.syncAuth(true);
     } else if (st === 401) {
       kid.authed = false; kid.verified = false; kid.acc = null;
       store.set('kidAcc', null);
       updateAccountUI();
+      window.KawaiiConnect?.syncAuth(false);
     }
   } catch {}
 }
@@ -2753,6 +2822,7 @@ async function renderProfile(skipFetch = false) {
     kid.authed = false; kid.verified = false; kid.acc = null; kid.pub = null;
     store.set('kidAcc', null);
     updateAccountUI();
+    window.KawaiiConnect?.syncAuth(false);
   });
 
   $$('[data-tid]', root).forEach((el) => el.addEventListener('click', () => {
@@ -3056,7 +3126,20 @@ if (tauri && tauri.event) {
 /* ───────────── Frame Loop */
 function frame(now) {
   let pos = 0, dur = 0;
-  if (cur?.track) {
+  let playingUi = S.playing;
+  let seekableUi = S.mode === 'pick';
+  if (window.KawaiiConnect?.isRemote()) {
+    const pb = window.KawaiiConnect.getState().playback;
+    playingUi = !!pb?.playing;
+    seekableUi = pb?.mode === 'pick';
+    if (pb?.mode === 'pick') {
+      pos = window.KawaiiConnect.remotePositionSec();
+      dur = (pb.duration_ms ? pb.duration_ms / 1000 : (cur?.track?.duration || 0));
+    } else if (cur?.slot) {
+      dur = (cur.slot.duration || 0) / 1000;
+      pos = Math.max(0, Math.min(dur, (liveNow() - cur.slot.start) / 1000));
+    }
+  } else if (cur?.track) {
     if (S.mode === 'pick') {
       pos = audio.currentTime || 0;
       dur = audio.duration || cur.track.duration || 0;
@@ -3071,10 +3154,10 @@ function frame(now) {
   $('#durTime').textContent = fmtTime(dur);
 
   const ac = currentAccent();
-  vinyl.setState({ playing: S.playing, progress: pct, dark: true, accentHex: ac.hex, accentRgb: ac.rgb });
+  vinyl.setState({ playing: playingUi, progress: pct, dark: true, accentHex: ac.hex, accentRgb: ac.rgb });
   vinyl.render(now);
 
-  pixelBar.setState({ progress: pct, playing: S.playing, dark: true, seekable: S.mode === 'pick', accentRgb: ac.rgb });
+  pixelBar.setState({ progress: pct, playing: playingUi, dark: true, seekable: seekableUi, accentRgb: ac.rgb });
   pixelBar.render(now);
 
   updateLyricHighlight(pos);
@@ -3141,6 +3224,157 @@ async function hydrateBlobs() {
   setInterval(refreshWeather, 15 * 60 * 1000);
   await tuneStation(S.station, true);
   connectChat();
+
+  // Kawaii Connect — qurilmalararo ijro sinxroni va masofadan boshqarish
+  window.KawaiiConnect?.init({
+    apiUrl: API,
+    getChatId: () => chatId(),
+    getVolume: () => (S.muted ? 0 : S.volume),
+    isLocalPlaying: () => S.playing && !audio.paused,
+    toast,
+    getLocalSnapshot: () => {
+      const idx = S.mode === 'pick' && cur?.track ? Math.max(0, pickQueue.findIndex((x) => x.id === cur.track.id)) : 0;
+      return {
+        playing: !!S.playing,
+        mode: S.mode === 'pick' ? 'pick' : 'live',
+        station: S.station,
+        track_id: cur?.track?.id || null,
+        position_ms: S.mode === 'pick' ? Math.round((audio.currentTime || 0) * 1000) : 0,
+        duration_ms: Math.round(((audio.duration || cur?.track?.duration || 0)) * 1000),
+        queue: S.mode === 'pick' ? pickQueue.slice(0, 200).map((x) => x.id) : [],
+        queue_index: idx,
+        shuffle: !!S.shuffle,
+        repeat: S.repeat === 'one' ? 2 : (S.repeat === 'all' ? 1 : 0),
+        volume: S.muted ? 0 : S.volume,
+      };
+    },
+    onRemoteState: (pb, remote) => {
+      if (!remote || !pb) return;
+      // Boshqa qurilmadagi ijroni ekranda ko'rsatamiz (ovozni yoqmasdan)
+      if (S.playing) { S.playing = false; audio.pause(); }
+      document.body.classList.toggle('is-playing', !!pb.playing);
+      document.body.classList.toggle('is-paused', !pb.playing);
+      S.mode = pb.mode === 'pick' ? 'pick' : 'live';
+      if (pb.station) S.station = pb.station;
+      S.shuffle = !!pb.shuffle;
+      S.repeat = pb.repeat === 2 ? 'one' : (pb.repeat === 1 ? 'all' : 'off');
+      if (typeof pb.volume === 'number') {
+        S.volume = Math.max(0, Math.min(1, pb.volume));
+        S.muted = S.volume === 0;
+        renderVolumeUI();
+      }
+      updateModeUI();
+      if (pb.mode === 'pick' && pb.track_id) {
+        const t = tracks.get(pb.track_id);
+        if (t && cur?.track?.id !== t.id) {
+          if (Array.isArray(pb.queue) && pb.queue.length) {
+            const q = pb.queue.map((id) => tracks.get(id)).filter(Boolean);
+            if (q.length) pickQueue = q;
+          }
+          cur = { track: t, slot: null };
+          onTrack(t);
+        }
+      } else if (pb.mode === 'live' && pb.station) {
+        if (schedule.station !== pb.station) loadSchedule(pb.station).then(() => tune(true));
+        else tune(false);
+      }
+    },
+    onPause: (reason, byName) => {
+      S.playing = false;
+      audio.pause();
+      document.body.classList.remove('is-playing');
+      document.body.classList.add('is-paused');
+      syncListening();
+      toast(reason === 'transfer' ? 'IJRO BOSHQA QURILMAGA KOʻCHIRILDI' : (byName ? `${byName.toUpperCase()} DA BOSHLANDI` : 'BOSHQA QURILMADA BOSHLANDI'));
+    },
+    onLoad: async (pb) => {
+      S.shuffle = !!pb.shuffle;
+      S.repeat = pb.repeat === 2 ? 'one' : (pb.repeat === 1 ? 'all' : 'off');
+      if (pb.mode === 'pick' && pb.track_id) {
+        const t = tracks.get(pb.track_id);
+        if (t) {
+          const q = (pb.queue || []).map((id) => tracks.get(id)).filter(Boolean);
+          pickQueue = q.length ? q : [t];
+          S.mode = 'pick';
+          cur = { track: t, slot: null };
+          if (audio.dataset.id !== t.id) {
+            audio.dataset.id = t.id;
+            audio.src = absUrl(t.audioSrc);
+          }
+          const seekSec = Math.max(0, (pb.position_ms || 0) / 1000);
+          const applySeek = () => { try { audio.currentTime = seekSec; } catch {} };
+          if (audio.readyState >= 1) applySeek();
+          else audio.addEventListener('loadedmetadata', applySeek, { once: true });
+          S.playing = !!pb.playing;
+          document.body.classList.toggle('is-playing', S.playing);
+          document.body.classList.toggle('is-paused', !S.playing);
+          if (S.playing) audio.play().catch(() => {});
+          else audio.pause();
+          updateModeUI();
+          onTrack(t);
+          syncListening();
+          window.KawaiiConnect.report(true);
+          toast('IJRO SHU QURILMAGA KOʻCHIRILDI');
+          return;
+        }
+      }
+      S.mode = 'live';
+      S.playing = !!pb.playing;
+      document.body.classList.toggle('is-playing', S.playing);
+      document.body.classList.toggle('is-paused', !S.playing);
+      await tuneStation(pb.station || S.station, true, true);
+      if (S.playing) audio.play().catch(() => {});
+      else audio.pause();
+      syncListening();
+      window.KawaiiConnect.report(true);
+      toast('IJRO SHU QURILMAGA KOʻCHIRILDI');
+    },
+    onCommand: (cmd) => {
+      switch (cmd.action) {
+        case 'play': if (!S.playing) togglePlay(true); break;
+        case 'pause': if (S.playing) togglePlay(true); break;
+        case 'toggle': togglePlay(true); break;
+        case 'next': playNextTrack(false, true); break;
+        case 'prev': playPrevTrack(true); break;
+        case 'seek':
+          if (S.mode === 'pick' && typeof cmd.position_ms === 'number') {
+            try { audio.currentTime = Math.max(0, cmd.position_ms / 1000); } catch {}
+            window.KawaiiConnect.report(false);
+          }
+          break;
+        case 'volume':
+          if (typeof cmd.volume === 'number') setVolume(cmd.volume, true);
+          window.KawaiiConnect.report(false);
+          break;
+        case 'station':
+          if (cmd.station) tuneStation(cmd.station, true, true);
+          window.KawaiiConnect.report(true);
+          break;
+        case 'play_track': {
+          const t = tracks.get(cmd.track_id);
+          if (t) {
+            const q = Array.isArray(cmd.queue) ? cmd.queue.map((id) => tracks.get(id)).filter(Boolean) : [t];
+            playPick(t, q.length ? q : [t], undefined, true);
+          }
+          break;
+        }
+        case 'shuffle':
+          if (typeof cmd.value === 'boolean') S.shuffle = cmd.value;
+          else S.shuffle = !S.shuffle;
+          store.set('shuffle', S.shuffle);
+          updatePlaybackControlsUI();
+          window.KawaiiConnect.report(false);
+          break;
+        case 'repeat':
+          S.repeat = cmd.value === 2 ? 'one' : (cmd.value === 1 ? 'all' : 'off');
+          store.set('repeat', S.repeat);
+          updatePlaybackControlsUI();
+          window.KawaiiConnect.report(false);
+          break;
+      }
+    },
+  });
+
   if (kid.authed) {
     await kidMe();
     await syncProgress();

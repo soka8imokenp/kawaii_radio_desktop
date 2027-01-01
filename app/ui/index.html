@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="tuner.css">
   <link rel="stylesheet" href="collection.css">
   <link rel="stylesheet" href="fifth.css">
+  <link rel="stylesheet" href="connect.css">
 </head>
 <body>
   <!-- Full-bleed living backgrounds -->
@@ -176,6 +177,10 @@
                   </button>
                   <div class="vol-meter" id="volMeter" role="slider" aria-label="Ovoz balandligi" aria-valuemin="0" aria-valuemax="100" tabindex="0"></div>
                   <span class="vol-pct" id="volPct">75%</span>
+                  <button type="button" class="cn-btn" id="btnConnect" title="Qurilmalar (Kawaii Connect)">
+                    <svg viewBox="0 0 24 24"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><rect x="15" y="10" width="7" height="11" rx="1.5"/><line x1="18.5" y1="18" x2="18.51" y2="18"/></svg>
+                    <span class="cn-dot" id="cnDot" hidden></span>
+                  </button>
                 </div>
               </div>
 
@@ -183,6 +188,14 @@
                 <span class="mono-time" id="posTime">0:00</span>
                 <canvas id="pixelBar" class="pixel-bar" height="12"></canvas>
                 <span class="mono-time end" id="durTime">0:00</span>
+              </div>
+
+              <div class="cn-banner" id="connectBanner" hidden>
+                <div class="cn-banner-info">
+                  <span class="cn-banner-dot"></span>
+                  <span class="cn-banner-txt" id="cnBannerTxt">Boshqa qurilmada chalinmoqda</span>
+                </div>
+                <button type="button" class="cn-banner-act" id="cnTakeHere">Shu yerda tinglash</button>
               </div>
             </div>
           </div>
@@ -289,6 +302,14 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <audio id="audio" crossorigin="anonymous" preload="auto"></audio>
+  <div id="connectPop" class="cn-pop" hidden>
+    <div class="cn-pop-head">
+      <span class="cn-pop-title">Qurilmalar</span>
+      <span class="cn-pop-status" id="cnStatus">ulanmoqda…</span>
+    </div>
+    <div class="cn-list" id="cnList"></div>
+  </div>
+
   <script src="clouds.js"></script>
   <script src="scene.js"></script>
   <script src="vinyl.js"></script>
@@ -298,6 +319,7 @@
   <script src="collection.js"></script>
   <script src="fifth.js"></script>
   <script src="updates.js"></script>
+  <script src="connect.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
