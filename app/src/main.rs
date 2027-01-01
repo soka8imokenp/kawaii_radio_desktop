@@ -595,22 +595,107 @@ async fn kid_public(username: String) -> Result<(u16, String), String> {
 
 /* ───────── Yangilanish: radio.kawaii.uz/files/desk/latest.json va imzolangan paketlar */
 
-/// Is there a newer version? Some({version, notes}) or None.
+struct PendingUpdate {
+    update: tauri_plugin_updater::Update,
+    bytes: Vec<u8>,
+}
+
+static PENDING_UPDATE: Mutex<Option<PendingUpdate>> = Mutex::new(None);
+
+/// Windows, macOS va Linux AppImage fonda parolsiz yangilanadi; DEB/RPM da tizim tasdig'i kerak bo'ladi.
+fn can_silent_auto_install() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("APPIMAGE").is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Ilova yopilayotganda fonda yuklab olingan yangilanish bor bo'lsa, avtomatik o'rnatadi.
+fn apply_pending_on_exit() {
+    if !can_silent_auto_install() {
+        return;
+    }
+    let pending = PENDING_UPDATE.lock().ok().and_then(|mut g| g.take());
+    if let Some(p) = pending {
+        let _ = p.update.restart_after_install(false).install(&p.bytes);
+    }
+}
+
+/// Yangi versiya bor-yo'qligini tekshiradi: Some({version, current, notes, silent}) yoki None.
 #[tauri::command]
 async fn update_check(app: tauri::AppHandle) -> Result<Option<serde_json::Value>, String> {
     use tauri_plugin_updater::UpdaterExt;
     let up = app.updater().map_err(|e| format!("{e}"))?;
     match up.check().await.map_err(|e| format!("{e}"))? {
-        Some(u) => Ok(Some(serde_json::json!({ "version": u.version, "current": u.current_version, "notes": u.body.clone().unwrap_or_default() }))),
+        Some(u) => Ok(Some(serde_json::json!({
+            "version": u.version,
+            "current": u.current_version,
+            "notes": u.body.clone().unwrap_or_default(),
+            "silent": can_silent_auto_install()
+        }))),
         None => Ok(None),
     }
 }
 
-/// Download, verify the signature, install (the passive NSIS installer) and start the new version.
+/// Yangilanishni fonda yuklab oladi (ijroni to'xtatmasdan); o'rnatishga tayyor holda saqlaydi.
+#[tauri::command]
+async fn update_download(app: tauri::AppHandle, window: WebviewWindow, version: String) -> Result<(), String> {
+    use tauri::Emitter;
+    use tauri_plugin_updater::UpdaterExt;
+    if PENDING_UPDATE.lock().ok().and_then(|g| g.as_ref().map(|p| p.update.version == version)).unwrap_or(false) {
+        return Ok(());
+    }
+    let up = app.updater().map_err(|e| format!("{e}"))?;
+    let u = up.check().await.map_err(|e| format!("{e}"))?.ok_or("Yangilanish topilmadi")?;
+    if u.version != version {
+        return Err("Versiya oʻzgardi, qayta tekshiring".into());
+    }
+    let mut got: u64 = 0;
+    let w = window.clone();
+    let bytes = u
+        .download(
+            move |chunk, total| {
+                got += chunk as u64;
+                let _ = w.emit("update-progress", serde_json::json!({ "got": got, "total": total.unwrap_or(0) }));
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("{e}"))?;
+    *PENDING_UPDATE.lock().unwrap() = Some(PendingUpdate { update: u, bytes });
+    Ok(())
+}
+
+/// Yuklab olingan yangilanishning imzosini tekshirib o'rnatadi va kerak bo'lsa ilovani qayta ishga tushiradi.
+#[tauri::command]
+async fn update_apply(app: tauri::AppHandle, restart: Option<bool>) -> Result<(), String> {
+    let pending = PENDING_UPDATE.lock().unwrap().take().ok_or("Yuklangan yangilanish topilmadi")?;
+    let want_restart = restart.unwrap_or(true);
+    let updater = if want_restart { pending.update } else { pending.update.restart_after_install(false) };
+    updater.install(&pending.bytes).map_err(|e| format!("{e}"))?;
+    if want_restart {
+        app.restart();
+    }
+    Ok(())
+}
+
+/// Eski oqim bilan moslik: agar allaqachon yuklangan bo'lsa darhol o'rnatadi, bo'lmasa yuklab o'rnatadi.
 #[tauri::command]
 async fn update_install(app: tauri::AppHandle, window: WebviewWindow, version: String) -> Result<(), String> {
     use tauri::Emitter;
     use tauri_plugin_updater::UpdaterExt;
+    let cached = {
+        let mut g = PENDING_UPDATE.lock().unwrap();
+        if g.as_ref().map(|p| p.update.version == version).unwrap_or(false) { g.take() } else { None }
+    };
+    if let Some(p) = cached {
+        p.update.install(&p.bytes).map_err(|e| format!("{e}"))?;
+        app.restart();
+    }
     let up = app.updater().map_err(|e| format!("{e}"))?;
     let u = up.check().await.map_err(|e| format!("{e}"))?.ok_or("Yangilanish topilmadi")?;
     if u.version != version {
@@ -854,7 +939,7 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_has_token, kid_migrate_token, kid_open, kid_api, kid_public, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_has_token, kid_migrate_token, kid_open, kid_api, kid_public, update_check, update_download, update_apply, update_install])
         .setup(|app| {
             use tauri::Emitter;
             use tauri::menu::{Menu, MenuItem};
@@ -872,6 +957,7 @@ fn main() {
                 w.on_window_event(move |ev| match ev {
                     tauri::WindowEvent::CloseRequested { .. } => {
                         save_window_state(&ah, &wc);
+                        apply_pending_on_exit();
                     }
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
                         let now = std::time::SystemTime::now()
@@ -901,7 +987,10 @@ fn main() {
                         "show" => toggle_window(app),
                         "toggle" => { let _ = app.emit("tray-toggle", ()); }
                         "next" => { let _ = app.emit("tray-next", ()); }
-                        "quit" => app.exit(0),
+                        "quit" => {
+                            apply_pending_on_exit();
+                            app.exit(0);
+                        }
                         _ => {}
                     })
                     .on_tray_icon_event(|tray, ev| {

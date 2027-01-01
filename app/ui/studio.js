@@ -193,6 +193,7 @@ const Studio = (() => {
        <div class="previewTools"><button id="compareScene" title="Asl rasmni koʻrish uchun bosib turing" aria-label="Asl tasvir"><svg viewBox="0 0 24 24"><path d="M12 2v20M9 5H4v14h5m6-14h5v14h-5"/><path d="M15 9h5m-5 3h5m-5 3h5"/></svg></button><button data-step="-1" aria-label="Oldingi sahna">${icon('prev')}</button><button data-step="1" aria-label="Keyingi sahna">${icon('next')}</button><button id="seeScene" title="Efirda koʻrish" aria-label="Efirda koʻrish">${icon('expand')}</button></div></div>`:''}
       <div class="set-main">${html}</div>
       ${S.settingsTab==='system'?`<div class="releaseActions"><span class="buildTag">Kawaii Radio · ${esc(VERSION)}</span>
+        <label class="autoUpToggle"><input type="checkbox" id="autoUpdateToggle" checked><span>Avto-yangilanish</span></label>
         <span id="versionStatus" role="status"></span><button id="checkVersion" class="btn-ghost"></button></div>`:''}`;
     if(S.settingsTab==='system')RadioUpdates.render();
     if(S.settingsTab==='atmo')Tuner.bindAtmosphere(root);
