@@ -565,8 +565,298 @@ async fn kid_api(app: tauri::AppHandle, path: String, uid: String, key: String, 
     .map_err(|e| format!("{e}"))??;
     if is_logout || (is_me && res.0 == 401) {
         clear_kid_token(&app);
+        kchat_clear_auth();
     }
     Ok(res)
+}
+
+/* ───────────── Kawaii Chat (wss://chat.kawaii.uz/v1/ws) — umumiy ekotizim chati */
+
+const KCHAT_WS: &str = "wss://chat.kawaii.uz/v1/ws";
+const KCHAT_SITE: &str = "https://chat.kawaii.uz/";
+const KID_SITE: &str = "https://id.kawaii.uz/";
+
+enum KchatCmd {
+    Send(String),
+    Reconnect,
+    ClearAuth,
+}
+
+static KCHAT_JWT: Mutex<Option<String>> = Mutex::new(None);
+static KCHAT_TX: Mutex<Option<std::sync::mpsc::Sender<KchatCmd>>> = Mutex::new(None);
+
+fn kchat_clear_auth() {
+    *KCHAT_JWT.lock().unwrap() = None;
+    if let Some(tx) = KCHAT_TX.lock().unwrap().as_ref() {
+        let _ = tx.send(KchatCmd::ClearAuth);
+    }
+}
+
+fn kchat_now_sec() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn kchat_jwt_exp(tok: &str) -> i64 {
+    use base64::Engine;
+    let Some(mid) = tok.split('.').nth(1) else { return 0 };
+    let Ok(raw) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(mid) else { return 0 };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) else { return 0 };
+    v.get("exp").and_then(|x| x.as_i64()).unwrap_or(0)
+}
+
+fn kchat_webview_cookies(app: &tauri::AppHandle, url_str: &str) -> Vec<(String, String)> {
+    let Ok(url) = url_str.parse::<tauri::Url>() else { return Vec::new() };
+    let Some(w) = app.get_webview_window("main") else { return Vec::new() };
+    w.cookies_for_url(url)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| (c.name().to_string(), c.value().to_string()))
+        .collect()
+}
+
+fn kchat_refresh_jwt(app: &tauri::AppHandle) -> Option<String> {
+    let id_cookies = kchat_webview_cookies(app, KID_SITE);
+    if id_cookies.is_empty() {
+        return None;
+    }
+    let cookie_hdr = id_cookies
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let tls = native_tls::TlsConnector::new().ok()?;
+    let agent = ureq::AgentBuilder::new()
+        .tls_connector(Arc::new(tls))
+        .redirects(0)
+        .timeout(std::time::Duration::from_secs(10))
+        .build();
+    let resp = agent
+        .post("https://id.kawaii.uz/auth/refresh")
+        .set("Cookie", &cookie_hdr)
+        .set("User-Agent", "KawaiiRadioDesk")
+        .call()
+        .ok()?;
+    for sc in resp.all("Set-Cookie") {
+        let first = sc.split(';').next().unwrap_or("").trim();
+        if let Some(val) = first.strip_prefix("kawaii_id=") {
+            if !val.is_empty() && kchat_jwt_exp(val) > kchat_now_sec() {
+                *KCHAT_JWT.lock().unwrap() = Some(val.to_string());
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn kchat_get_jwt(app: &tauri::AppHandle, force_refresh: bool) -> Option<String> {
+    let now = kchat_now_sec();
+    if !force_refresh {
+        if let Some(tok) = KCHAT_JWT.lock().unwrap().clone() {
+            if kchat_jwt_exp(&tok) > now + 60 {
+                return Some(tok);
+            }
+        }
+        for (k, v) in kchat_webview_cookies(app, KCHAT_SITE) {
+            if k == "kawaii_id" && !v.is_empty() && kchat_jwt_exp(&v) > now + 60 {
+                *KCHAT_JWT.lock().unwrap() = Some(v.clone());
+                return Some(v);
+            }
+        }
+    }
+    kchat_refresh_jwt(app)
+}
+
+fn kchat_run(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<KchatCmd>) {
+    use std::io::ErrorKind;
+    use std::time::{Duration, Instant};
+    use tauri::Emitter;
+    use tungstenite::client::IntoClientRequest;
+    use tungstenite::http::HeaderValue;
+    use tungstenite::stream::MaybeTlsStream;
+    use tungstenite::Message;
+
+    let mut attempt: u32 = 0;
+    loop {
+        let _ = app.emit("kchat-status", "connecting");
+        let jwt = kchat_get_jwt(&app, false);
+        let mut req = match KCHAT_WS.into_client_request() {
+            Ok(r) => r,
+            Err(_) => break,
+        };
+        req.headers_mut().insert(
+            "User-Agent",
+            HeaderValue::from_static(concat!("KawaiiRadioDesk/", env!("CARGO_PKG_VERSION"))),
+        );
+        if let Some(ref tok) = jwt {
+            if let Ok(hv) = HeaderValue::from_str(&format!("kawaii_id={tok}")) {
+                req.headers_mut().insert("Cookie", hv);
+            }
+        }
+
+        let mut quick = false;
+        let mut instant_reconnect = false;
+        match tungstenite::connect(req) {
+            Ok((mut ws, _)) => {
+                attempt = 0;
+                match ws.get_mut() {
+                    MaybeTlsStream::Plain(s) => { let _ = s.set_read_timeout(Some(Duration::from_millis(120))); }
+                    MaybeTlsStream::NativeTls(s) => { let _ = s.get_mut().set_read_timeout(Some(Duration::from_millis(120))); }
+                    _ => {}
+                }
+                let _ = app.emit("kchat-status", "online");
+                let mut last_ping = Instant::now();
+
+                loop {
+                    while let Ok(cmd) = rx.try_recv() {
+                        match cmd {
+                            KchatCmd::Send(payload) => {
+                                if ws.send(Message::Text(payload)).is_err() {
+                                    instant_reconnect = true;
+                                    break;
+                                }
+                            }
+                            KchatCmd::Reconnect => {
+                                let _ = ws.close(None);
+                                instant_reconnect = true;
+                                break;
+                            }
+                            KchatCmd::ClearAuth => {
+                                *KCHAT_JWT.lock().unwrap() = None;
+                                let _ = ws.close(None);
+                                instant_reconnect = true;
+                                break;
+                            }
+                        }
+                    }
+                    if instant_reconnect {
+                        break;
+                    }
+                    if last_ping.elapsed() >= Duration::from_secs(25) {
+                        last_ping = Instant::now();
+                        if ws.send(Message::Ping(Vec::new())).is_err() {
+                            break;
+                        }
+                    }
+                    match ws.read() {
+                        Ok(Message::Text(txt)) => {
+                            if txt != "pong" {
+                                if txt.contains("\"REAUTH\"") {
+                                    if let Some(new_tok) = kchat_get_jwt(&app, true) {
+                                        let auth_msg = serde_json::json!({ "type": "auth", "token": new_tok }).to_string();
+                                        let _ = ws.send(Message::Text(auth_msg));
+                                    }
+                                }
+                                let _ = app.emit("kchat-frame", txt);
+                            }
+                        }
+                        Ok(Message::Ping(data)) => {
+                            let _ = ws.send(Message::Pong(data));
+                        }
+                        Ok(Message::Pong(_)) => {}
+                        Ok(Message::Close(cf)) => {
+                            if let Some(f) = cf {
+                                let code: u16 = f.code.into();
+                                if code == 1012 || code == 4000 {
+                                    quick = true;
+                                }
+                            }
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(tungstenite::Error::Io(ref e))
+                            if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            Err(_) => {}
+        }
+
+        let _ = app.emit("kchat-status", "offline");
+        if instant_reconnect {
+            continue;
+        }
+        attempt = attempt.saturating_add(1);
+        let wait_ms: u64 = if quick {
+            1500
+        } else {
+            (1500u64.saturating_mul(1u64 << attempt.min(4))).min(20000)
+        };
+        match rx.recv_timeout(Duration::from_millis(wait_ms)) {
+            Ok(KchatCmd::ClearAuth) => {
+                *KCHAT_JWT.lock().unwrap() = None;
+            }
+            Ok(KchatCmd::Reconnect) => {}
+            Ok(KchatCmd::Send(_)) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+#[tauri::command]
+async fn kchat_start(app: tauri::AppHandle) -> Result<(), String> {
+    let mut slot = KCHAT_TX.lock().unwrap();
+    if let Some(tx) = slot.as_ref() {
+        let _ = tx.send(KchatCmd::Reconnect);
+        return Ok(());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    *slot = Some(tx);
+    drop(slot);
+    std::thread::spawn(move || kchat_run(app, rx));
+    Ok(())
+}
+
+#[tauri::command]
+async fn kchat_reconnect() -> Result<(), String> {
+    *KCHAT_JWT.lock().unwrap() = None;
+    if let Some(tx) = KCHAT_TX.lock().unwrap().as_ref() {
+        let _ = tx.send(KchatCmd::Reconnect);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn kchat_send(payload: String) -> Result<(), String> {
+    if payload.is_empty() || payload.len() > 8192 {
+        return Err("bad chat payload".into());
+    }
+    if let Some(tx) = KCHAT_TX.lock().unwrap().as_ref() {
+        tx.send(KchatCmd::Send(payload)).map_err(|_| "chat offline".to_string())?;
+        Ok(())
+    } else {
+        Err("chat not started".into())
+    }
+}
+
+#[tauri::command]
+async fn kchat_stickers(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(tok) = kchat_get_jwt(&app, false) else {
+            return Ok("{\"data\":[]}".to_string());
+        };
+        let tls = native_tls::TlsConnector::new().map_err(|e| format!("{e}"))?;
+        let agent = ureq::AgentBuilder::new()
+            .tls_connector(Arc::new(tls))
+            .timeout(std::time::Duration::from_secs(12))
+            .build();
+        match agent
+            .get("https://id.kawaii.uz/api/v1/me/stickers")
+            .set("Cookie", &format!("kawaii_id={tok}"))
+            .set("User-Agent", "KawaiiRadioDesk")
+            .call()
+        {
+            Ok(r) => Ok(read_bounded(r, 2 * 1024 * 1024)),
+            Err(ureq::Error::Status(_, r)) => Ok(read_bounded(r, 256 * 1024)),
+            Err(e) => Err(format!("{e}")),
+        }
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
 }
 
 /// The public Kawaii ID profile (LEVEL / XP / season RANK): https://id.kawaii.uz/api/v1/u/{username}.
@@ -939,7 +1229,7 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_has_token, kid_migrate_token, kid_open, kid_api, kid_public, update_check, update_download, update_apply, update_install])
+        .invoke_handler(tauri::generate_handler![window_action, start_drag, start_resize, is_maximized, set_size, open_external_url, get_weather, kid_login, kid_take, kid_has_token, kid_migrate_token, kid_open, kid_api, kid_public, kchat_start, kchat_reconnect, kchat_send, kchat_stickers, update_check, update_download, update_apply, update_install])
         .setup(|app| {
             use tauri::Emitter;
             use tauri::menu::{Menu, MenuItem};

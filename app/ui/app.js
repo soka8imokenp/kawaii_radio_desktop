@@ -2,7 +2,7 @@
 'use strict';
 
 const API = 'https://radio.kawaii.uz';
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
 const tauri = window.__TAURI__;
@@ -1894,7 +1894,35 @@ function avatarUrl(a) {
 const INKS = ['#ffcf7a', '#7fe9ff', '#ff9fd8', '#9dff9a', '#c8b0ff', '#ffa98a'];
 function nameInk(n) { let h = 0; for (const c of String(n || '')) h = (h * 31 + c.codePointAt(0)) >>> 0; return INKS[h % INKS.length]; }
 
-const stickers = new Map();
+/* ───────────── Unified Kawaii Chat (wss://chat.kawaii.uz/v1/ws via Rust bridge) */
+const KCHAT_CDN = 'https://cdn.kawaii.uz/kawaii-id-media/id/stickers/';
+const STICKER_KEY_RE = /^[a-zA-Z0-9_-]{4,32}$/;
+const QUICK_REACT = ['❤️', '🔥', '😂', '😭', '👍'];
+
+let kchatOnline = false;
+let kchatYou = { kawaii_id: null, role: 'guest', can_write: false, muted_until: null, mute_reason: null };
+let kchatRoom = { slow_mode: 0, locked: false, pin: null };
+let kchatHasMore = false;
+let kchatLoadingOlder = false;
+let kchatReadSent = 0;
+let kchatReadTimer = null;
+let kchatListenersBound = false;
+let replyTo = null;
+let editMsg = null;
+const msgMap = new Map();
+const myReactions = new Map();
+const typingUsers = new Map();
+let typingCleanTimer = null;
+let lastTypingSent = 0;
+let chatScrollUnread = 0;
+let pinnedMsgMeta = null;
+
+function kchatSend(obj) {
+  if (!kchatOnline || !tauri?.core) return false;
+  invoke('kchat_send', { payload: JSON.stringify(obj) }).catch(() => {});
+  return true;
+}
+
 function setStickersOpen(open) {
   const tray = $('#chStickers');
   const btn = $('#chStickerBtn');
@@ -1905,22 +1933,38 @@ function setStickersOpen(open) {
 }
 
 async function loadStickers() {
+  const tray = $('#chStickers');
+  if (!tray) return;
   try {
-    const j = await (await fetch(API + '/files/stickers/pack.json')).json();
-    const list = j.stickers || [];
-    for (const st of list) stickers.set(st.id, st.file);
-    const tray = $('#chStickers');
-    const itemsHtml = list.map((st) => {
-      const f = absUrl(st.file);
-      const media = /\.(webm|mp4)$/.test(f)
-        ? `<video src="${f}" autoplay loop muted playsinline></video>`
-        : `<img src="${f}" alt="">`;
-      return `<button type="button" class="ch-stk-btn" data-st="${esc(st.id)}">${media}</button>`;
-    }).join('');
+    const raw = await invoke('kchat_stickers');
+    const j = raw ? JSON.parse(raw) : {};
+    const packs = Array.isArray(j.data) ? j.data : (Array.isArray(j.packs) ? j.packs : (Array.isArray(j) ? j : []));
+    const keys = [];
+    for (const p of packs) {
+      const list = Array.isArray(p.stickers) ? p.stickers : (Array.isArray(p.items) ? p.items : []);
+      for (const item of list) {
+        const key = typeof item === 'string' ? item : (item?.key || item?.id || '');
+        if (STICKER_KEY_RE.test(key) && !keys.includes(key)) keys.push(key);
+      }
+    }
+    if (!keys.length) {
+      tray.innerHTML = `
+        <div class="ch-stk-head">
+          <span class="ch-stk-title">STIKERLAR</span>
+          <button type="button" class="ch-stk-close" id="chStkClose" title="Yopish">×</button>
+        </div>
+        <div class="ch-empty-stk">Sizda hali stiker toʻplami yoʻq. Kawaii Marketʼdan olishingiz mumkin.</div>
+      `;
+      $('#chStkClose', tray)?.addEventListener('click', () => setStickersOpen(false));
+      return;
+    }
+    const itemsHtml = keys.map((key) =>
+      `<button type="button" class="ch-stk-btn" data-st="${esc(key)}"><img src="${KCHAT_CDN}${esc(key)}.webp" alt="" loading="lazy"></button>`
+    ).join('');
     tray.innerHTML = `
       <div class="ch-stk-head">
         <span class="ch-stk-title">STIKERLAR</span>
-        <span class="ch-stk-cnt">${list.length} ta</span>
+        <span class="ch-stk-cnt">${keys.length} ta</span>
         <button type="button" class="ch-stk-close" id="chStkClose" title="Yopish">×</button>
       </div>
       <div class="ch-stk-grid">${itemsHtml}</div>
@@ -1942,27 +1986,45 @@ document.addEventListener('mousedown', (e) => {
   }
 });
 
-let replyTo = null;
-const msgMap = new Map();
-let chatStaff = {};
-const typingUsers = new Map();
-let typingCleanTimer = null;
-let lastTypingSent = 0;
-let awaitingWhoisUid = null;
-const QUICK_REACT = ['❤️', '🔥', '😂', '😭'];
-
 function updateChatAuthUI() {
-  const authed = !!kid.acc;
   const form = $('#chForm');
   const gate = $('#chGuestGate');
-  if (form) form.hidden = !authed;
-  if (gate) gate.hidden = authed;
-  if (!authed) {
-    setStickersOpen(false);
-    const rep = $('#chReply');
-    if (rep) rep.hidden = true;
-    replyTo = null;
+  const gateSpan = gate?.querySelector('span');
+  const gateBtn = $('#chGuestLogin');
+  const staff = kchatYou.role === 'moderator' || kchatYou.role === 'admin';
+  const signedIn = !!kchatYou.kawaii_id;
+  const muted = !!(signedIn && !kchatYou.can_write && kchatYou.muted_until);
+  const locked = !!(signedIn && kchatRoom.locked && !staff);
+  const canWrite = signedIn && kchatYou.can_write && !locked;
+
+  if (form) form.hidden = !canWrite;
+  if (gate) gate.hidden = canWrite;
+  if (gateSpan && gateBtn) {
+    if (!signedIn) {
+      gateSpan.textContent = kid.acc
+        ? 'Umumiy chatda yozish uchun Kawaii ID sessiyasini yangilang'
+        : 'Umumiy chatda yozish uchun Kawaii ID bilan kiring';
+      gateBtn.textContent = kid.acc ? 'Kirishni yangilash' : 'Kirish';
+      gateBtn.hidden = false;
+    } else if (muted) {
+      gateSpan.textContent = kchatYou.mute_reason ? `Yozish cheklangan: ${kchatYou.mute_reason}` : 'Yozish vaqtincha cheklangan';
+      gateBtn.hidden = true;
+    } else if (locked) {
+      gateSpan.textContent = 'Chat vaqtincha yopilgan';
+      gateBtn.hidden = true;
+    }
   }
+  if (!canWrite) {
+    setStickersOpen(false);
+    clearChatDraftMode();
+  }
+}
+
+function clearChatDraftMode() {
+  replyTo = null;
+  editMsg = null;
+  const rep = $('#chReply');
+  if (rep) rep.hidden = true;
 }
 
 $('#chGuestLogin')?.addEventListener('click', kidLogin);
@@ -1971,8 +2033,8 @@ function renderTypingBar() {
   const el = $('#chTyping');
   if (!el) return;
   const now = Date.now();
-  for (const [uid, info] of typingUsers.entries()) {
-    if (info.until <= now) typingUsers.delete(uid);
+  for (const [id, info] of typingUsers.entries()) {
+    if (info.until <= now) typingUsers.delete(id);
   }
   const names = [...typingUsers.values()].map((x) => x.name).filter(Boolean);
   if (!names.length) {
@@ -1984,110 +2046,174 @@ function renderTypingBar() {
   el.textContent = names.length === 1 ? `${names[0]} yozmoqda…` : `${names.slice(0, 2).join(', ')} yozmoqda…`;
 }
 
-function openUserCardModal(u) {
-  const av = avatarUrl(u.avatar);
-  const acc = u.account;
-  const card = u.card || {};
-  const nowTrack = card.now ? tracks.get(card.now) : null;
-  const roleTag = u.owner ? '<span class="prof-badge is-adm">OWNER</span>' : (u.admin ? '<span class="prof-badge is-adm">ADMIN</span>' : '');
-  const hasUserKp = !!(acc?.kawaii_pass || acc?.kawaiiPass || acc?.kawaii_pass_until || acc?.kpUntil || u.kawaii_pass || u.kp);
-  const statusTxt = u.online ? (u.live ? 'Onlayn · Efirda' : 'Onlayn') : 'Oflayn';
+function sanitizeChatHtml(raw) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(raw || '');
+  function walk(node) {
+    if (node.nodeType === 3) return esc(node.nodeValue || '');
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    const inner = Array.from(node.childNodes).map(walk).join('');
+    if (tag === 'br') return '<br>';
+    if (tag === 'b' || tag === 'strong') return `<b>${inner}</b>`;
+    if (tag === 'i' || tag === 'em') return `<i>${inner}</i>`;
+    if (tag === 'u') return `<u>${inner}</u>`;
+    if (tag === 's' || tag === 'del') return `<s>${inner}</s>`;
+    if (tag === 'blockquote') return `<blockquote class="ch-bq">${inner}</blockquote>`;
+    if (tag === 'span' && node.classList.contains('spoiler')) {
+      return `<span class="ch-spoiler" role="button" tabindex="0">${inner}</span>`;
+    }
+    if (tag === 'a') {
+      const href = safeMediaUrl(node.getAttribute('href') || '', false);
+      if (href) return `<a class="ch-link" href="${esc(href)}" data-ext="${esc(href)}">${inner || esc(href)}</a>`;
+    }
+    return inner;
+  }
+  return Array.from(tpl.content.childNodes).map(walk).join('');
+}
 
+function stripChatPreview(kind, body) {
+  if (kind === 'sticker') return '[stiker]';
+  if (kind === 'track') {
+    const t = tracks.get(String(body || '').trim());
+    return t ? `♪ ${t.title} — ${t.artist}` : '[qoʻshiq]';
+  }
+  if (kind === 'title') {
+    const first = String(body || '').split('\n')[0].trim();
+    return first || '[havola]';
+  }
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(body || '').replace(/<span class="spoiler">[\s\S]*?<\/span>/gi, '[spoyler]');
+  return (tpl.content.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+async function openAuthorCardModal(a) {
+  if (!a) return;
+  const av = safeMediaUrl(a.avatar_url || '', false);
+  const name = a.display_name || a.username || 'Foydalanuvchi';
+  const roleTag = a.role === 'admin'
+    ? '<span class="prof-badge is-adm">ADMIN</span>'
+    : (a.role === 'moderator' ? '<span class="prof-badge is-adm">MOD</span>' : '');
   openModal(`
     <div class="uc-head">
-      <div class="uc-av" style="${av ? `background-image:url('${esc(av)}')` : ''}">${av ? '' : esc((u.name || 'K')[0].toUpperCase())}</div>
+      <div class="uc-av" style="${av ? cssBg(av) : ''}">${av ? '' : esc(name[0].toUpperCase())}</div>
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span style="font-family:var(--display);font-size:17px;font-weight:700">${esc(u.name || 'Mehmon')}</span>
+          <span style="font-family:var(--display);font-size:17px;font-weight:700">${esc(name)}</span>
           ${roleTag}
         </div>
-        ${hasUserKp ? `<div class="pr-kp-row is-compact"><span class="pr-kp-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg><span>KAWAII PASS</span></span></div>` : ''}
+        ${a.kawaii_pass ? `<div class="pr-kp-row is-compact"><span class="pr-kp-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg><span>KAWAII PASS</span></span></div>` : ''}
         <div style="font-size:12px;color:var(--fg-50);margin-top:2px">
-          ${acc?.username ? '@' + esc(acc.username) + ' · ' : ''}<span style="color:${u.online ? 'var(--green)' : 'var(--fg-50)'}">${statusTxt}</span>
+          ${a.username ? '@' + esc(a.username) : ''}
         </div>
-        ${acc?.level ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
-          <span class="chip" style="color:var(--p);border-color:var(--p-25)">LVL ${acc.level}</span>
-          ${acc.displayLabel || acc.rank ? `<span class="chip">${esc(acc.displayLabel || acc.rank)}</span>` : ''}
-        </div>` : ''}
-      </div>
-    </div>
-
-    ${nowTrack ? `
-      <div class="prof-now" id="ucNowTrack" style="margin-top:14px">
-        <img class="song-cov" src="${absUrl(nowTrack.coverArt)}" alt="" style="width:40px;height:40px">
-        <div class="song-info">
-          <div class="prof-now-tag">HOZIR TINGLAYAPTI</div>
-          <div class="song-t">${esc(nowTrack.title)}</div>
-          <div class="song-a">${esc(nowTrack.artist)}</div>
+        <div id="ucBadges" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+          ${a.level ? `<span class="chip" style="color:var(--p);border-color:var(--p-25)">LVL ${Number(a.level)}</span>` : ''}
         </div>
       </div>
-    ` : ''}
-
-    <div class="uc-stats">
-      <div class="stat-card"><div class="stat-v">${card.minutes || 0} daq</div><div class="stat-k">Tinglangan</div></div>
-      <div class="stat-card"><div class="stat-v">${card.plays || 0}</div><div class="stat-k">Qoʻshiqlar</div></div>
-      <div class="stat-card"><div class="stat-v">${card.likes || 0}</div><div class="stat-k">Sevimli</div></div>
-      <div class="stat-card"><div class="stat-v">${u.messages || 0}</div><div class="stat-k">Xabarlar</div></div>
     </div>
-
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
-      ${acc?.username ? `<button type="button" class="btn-ghost" id="ucOpenKid">Kawaii ID ↗</button>` : ''}
+      ${a.username ? `<button type="button" class="btn-ghost" id="ucOpenKid">Kawaii ID ↗</button>` : ''}
       <button type="button" class="btn-primary" id="ucClose">Yopish</button>
     </div>
   `);
   $('#ucClose')?.addEventListener('click', closeModal);
-  $('#ucOpenKid')?.addEventListener('click', () => invoke('open_external_url', { url: `https://id.kawaii.uz/u/${encodeURIComponent(acc.username || '')}` }));
-  $('#ucNowTrack')?.addEventListener('click', () => {
-    if (nowTrack) {
-      closeModal();
-      playPick(nowTrack, [nowTrack], u.name);
-    }
-  });
+  $('#ucOpenKid')?.addEventListener('click', () => invoke('open_external_url', { url: `https://id.kawaii.uz/u/${encodeURIComponent(a.username || '')}` }));
+  if (a.username) {
+    try {
+      const [st, txt] = await invoke('kid_public', { username: a.username });
+      if (st === 200) {
+        const pub = JSON.parse(txt)?.account || JSON.parse(txt);
+        const rank = pub?.rank?.display_label || pub?.displayLabel;
+        const box = $('#ucBadges');
+        if (box && rank) box.insertAdjacentHTML('beforeend', `<span class="chip">${esc(rank)}</span>`);
+      }
+    } catch {}
+  }
 }
 
 function msgHtml(m) {
-  msgMap.set(Number(m.id), m);
-  const av = avatarUrl(m.avatar);
-  const time = new Date(m.ts).toTimeString().slice(0, 5);
+  const id = Number(m.id);
+  msgMap.set(id, m);
+  const a = m.author || {};
+  const authorName = a.display_name || a.username || 'Mehmon';
+  const av = safeMediaUrl(a.avatar_url || '', false);
+  const tsMs = Date.parse(m.created_at || '') || Date.now();
+  const time = new Date(tsMs).toTimeString().slice(0, 5);
+  const isSticker = m.kind === 'sticker';
   let body = '';
-  if (m.kind === 'sticker') {
-    const f = stickers.get(m.body);
-    const safeStk = safeMediaUrl(f, false);
-    if (!safeStk) {
-      body = `<div class="ch-txt">[stiker]</div>`;
+
+  if (isSticker) {
+    const key = String(m.body || '').trim();
+    if (STICKER_KEY_RE.test(key)) {
+      body = `<img class="ch-st" src="${KCHAT_CDN}${esc(key)}.webp" alt="" loading="lazy">`;
     } else {
-      body = /\.(webm|mp4)(\?|$)/i.test(safeStk)
-        ? `<video class="ch-st" src="${esc(safeStk)}" autoplay loop muted playsinline></video>`
-        : `<img class="ch-st" src="${esc(safeStk)}" alt="">`;
+      body = `<div class="ch-txt">[stiker]</div>`;
+    }
+  } else if (m.kind === 'track') {
+    const tr = tracks.get(String(m.body || '').trim());
+    if (tr) {
+      body = `<button type="button" class="ch-card ch-track-card" data-play-tid="${esc(tr.id)}">
+        <img src="${esc(safeMediaUrl(tr.coverArt) || 'assets/scene-night.webp')}" alt="">
+        <span><b>${esc(tr.title)}</b><small>${esc(tr.artist)}</small></span>
+      </button>`;
+    } else {
+      body = `<div class="ch-txt">♪ ${esc(m.body || 'Qoʻshiq')}</div>`;
+    }
+  } else if (m.kind === 'title') {
+    const parts = String(m.body || '').split('\n');
+    const title = (parts[0] || '').trim();
+    const href = safeMediaUrl((parts[1] || '').trim(), false);
+    if (href) {
+      let host = 'kawaii.uz';
+      try { host = new URL(href).hostname; } catch {}
+      body = `<a class="ch-card ch-title-card" href="${esc(href)}" data-ext="${esc(href)}">
+        <span><b>${esc(title || host)}</b><small>${esc(host)} ↗</small></span>
+      </a>`;
+    } else {
+      body = `<div class="ch-txt">${esc(title || m.body)}</div>`;
     }
   } else {
-    body = `<div class="ch-txt">${esc(m.body).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div>`;
+    body = `<div class="ch-txt">${sanitizeChatHtml(m.body)}</div>`;
   }
-  const rep = m.reply || m.replyTo;
-  const quote = rep ? `<div class="ch-quote" data-jump="${esc(rep.id || '')}" data-jtxt="${esc((rep.body || '').replace(/\*\*/g, '').trim().slice(0, 80))}" data-jname="${esc(rep.name || '')}" title="Xabarga oʻtish">↩ ${esc(rep.name || '')}: ${esc(rep.body || '')}</div>` : '';
-  const reacts = m.reactions ? Object.entries(m.reactions).filter(([, arr]) => Array.isArray(arr) && arr.length).map(([em, arr]) =>
-    `<button type="button" class="ch-rx ${arr.includes(chatId().uid) ? 'is-me' : ''}" data-rx="${esc(em)}">${esc(em)} ${Number(arr.length) || 0}</button>`
-  ).join('') : '';
 
-  const myKidId = kid.acc?.id || null;
-  const isMe = m.uid === chatId().uid || (myKidId && m.kid && m.kid === myKidId);
-  const isOwner = chatStaff[m.uid] === 2;
-  const isStaff = !!(m.admin || chatStaff[m.uid] > 0);
-  const canDel = !!(isMe || kid.you?.admin || kid.you?.owner);
-  const canPin = !!(kid.you?.admin || kid.you?.owner);
-  const isSticker = m.kind === 'sticker';
-  const ini = esc((Array.from((m.name || '?').trim())[0]||'?').toUpperCase());
+  const rep = m.reply;
+  const repPreview = rep ? stripChatPreview(rep.kind, rep.body).slice(0, 80) : '';
+  const quote = rep
+    ? `<div class="ch-quote" data-jump="${esc(rep.id || '')}" data-jtxt="${esc(repPreview)}" data-jname="${esc(rep.author_name || '')}" title="Xabarga oʻtish">↩ ${esc(rep.author_name || '')}: ${esc(repPreview)}</div>`
+    : '';
+
+  const myRx = myReactions.get(id) || null;
+  const reacts = m.reactions && typeof m.reactions === 'object'
+    ? Object.entries(m.reactions).filter(([, cnt]) => Number(cnt) > 0).map(([em, cnt]) =>
+        `<button type="button" class="ch-rx ${myRx === em ? 'is-me' : ''}" data-rx="${esc(em)}">${esc(em)} ${Number(cnt)}</button>`
+      ).join('')
+    : '';
+
+  const myKidId = kchatYou.kawaii_id || null;
+  const isMe = !!(myKidId && a.kawaii_id && a.kawaii_id === myKidId);
+  const isStaff = kchatYou.role === 'moderator' || kchatYou.role === 'admin';
+  const canDel = !!(isMe || isStaff);
+  const canEdit = !!(isMe && m.kind === 'text');
+  const canPin = isStaff;
+  const badge = a.role === 'admin'
+    ? '<span class="ch-adm">ADMIN</span>'
+    : (a.role === 'moderator' ? '<span class="ch-adm ch-mod">MOD</span>' : '');
+  const color = (typeof a.name_color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(a.name_color)) ? a.name_color : nameInk(authorName);
+  const ini = esc((Array.from(authorName.trim())[0] || '?').toUpperCase());
   const avHtml = av
-    ? `<div class="ch-av" style="${cssBg(av)}" data-who="${esc(m.uid || '')}"></div>`
-    : `<div class="ch-av" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${ini}</div>`;
-  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${esc(m.id)}" data-uid="${esc(m.uid || '')}" data-ts="${Number(m.ts || 0)}" data-rep-flag="${rep ? '1' : '0'}">
+    ? `<div class="ch-av" style="${cssBg(av)}" data-author="${id}"></div>`
+    : `<div class="ch-av" style="color:${color}" data-author="${id}">${ini}</div>`;
+  const metaExtra = `${m.edited_at ? '<span class="ch-edited">tahrirlandi</span>' : ''}${isMe && m.seen ? '<span class="ch-seen" title="Koʻrildi">✓✓</span>' : ''}`;
+
+  return `<div class="ch-msg ${isMe ? 'is-me' : ''}" data-id="${id}" data-uid="${esc(a.kawaii_id || '')}" data-ts="${tsMs}" data-rep-flag="${rep ? '1' : '0'}">
     <span class="ch-cont-ts">${time}</span>
     ${avHtml}
     <div class="ch-bd ${isSticker ? 'is-sticker' : ''}">
       <div class="ch-meta">
-        <span class="ch-name" style="color:${nameInk(m.name)}" data-who="${esc(m.uid || '')}">${esc(m.name)}</span>
-        ${isOwner ? '<span class="ch-adm">OWNER</span>' : (isStaff ? '<span class="ch-adm">ADMIN</span>' : '')}
+        <span class="ch-name" style="color:${color}" data-author="${id}">${esc(authorName)}</span>
+        ${badge}
         <span class="ch-ts">${time}</span>
+        ${metaExtra}
       </div>
       ${quote}${body}
       <div class="ch-reacts">${reacts}</div>
@@ -2095,6 +2221,7 @@ function msgHtml(m) {
     <div class="ch-hover">
       ${QUICK_REACT.map((em) => `<button type="button" data-qrx="${em}">${em}</button>`).join('')}
       <button type="button" data-rep="1" title="Javob"><svg viewBox="0 0 24 24" width="13" height="13"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>
+      ${canEdit ? `<button type="button" data-edit="1" title="Tahrirlash"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>` : ''}
       ${canPin ? `<button type="button" data-pin="1" title="Qadash"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>` : ''}
       ${canDel ? `<button type="button" data-del="1" title="Oʻchirish"><svg viewBox="0 0 24 24" width="13" height="13"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
     </div>
@@ -2112,9 +2239,6 @@ function groupChatMsgs() {
     prev = row;
   }
 }
-
-let chatScrollUnread = 0;
-let pinnedMsgMeta = null;
 
 function updateChatScrollBtn() {
   const box = $('#chMsgs');
@@ -2143,18 +2267,39 @@ function scrollChatBottom(smooth = false) {
   const cnt = $('#chBotCnt');
   if (btn) btn.hidden = true;
   if (cnt) cnt.hidden = true;
+  scheduleChatRead();
+}
+
+function scheduleChatRead() {
+  if (!kchatYou.kawaii_id || !kchatOnline) return;
+  if (S.view !== 'efir' || S.rightPane !== 'chat' || document.hidden) return;
+  let maxId = 0;
+  for (const id of msgMap.keys()) if (id > maxId) maxId = id;
+  if (maxId <= kchatReadSent) return;
+  clearTimeout(kchatReadTimer);
+  kchatReadTimer = setTimeout(() => {
+    let latest = 0;
+    for (const id of msgMap.keys()) if (id > latest) latest = id;
+    if (latest > kchatReadSent) {
+      kchatReadSent = latest;
+      kchatSend({ type: 'read', id: latest });
+    }
+  }, 900);
 }
 
 function addMsgs(list, replace = false) {
   const box = $('#chMsgs');
+  if (!box) return;
   if (replace) { box.innerHTML = ''; msgMap.clear(); chatScrollUnread = 0; }
+  const fresh = list.filter((m) => replace || !msgMap.has(Number(m.id)));
+  if (!fresh.length && !replace) return;
   const atEnd = replace || box.scrollHeight - box.scrollTop - box.clientHeight < 70;
-  box.insertAdjacentHTML('beforeend', list.map(msgHtml).join(''));
+  box.insertAdjacentHTML('beforeend', fresh.map(msgHtml).join(''));
   groupChatMsgs();
   if (atEnd) {
     scrollChatBottom(false);
   } else {
-    chatScrollUnread += list.length;
+    chatScrollUnread += fresh.length;
     const cnt = $('#chBotCnt');
     if (cnt && chatScrollUnread > 0) {
       cnt.textContent = chatScrollUnread > 99 ? '99+' : String(chatScrollUnread);
@@ -2162,6 +2307,18 @@ function addMsgs(list, replace = false) {
     }
     updateChatScrollBtn();
   }
+}
+
+function prependMsgs(list) {
+  const box = $('#chMsgs');
+  if (!box || !list.length) return;
+  const fresh = list.filter((m) => !msgMap.has(Number(m.id)));
+  if (!fresh.length) return;
+  const prevH = box.scrollHeight;
+  const prevTop = box.scrollTop;
+  box.insertAdjacentHTML('afterbegin', fresh.map(msgHtml).join(''));
+  groupChatMsgs();
+  box.scrollTop = prevTop + (box.scrollHeight - prevH);
 }
 
 function jumpToChatMsg(id, fallbackText = '', fallbackName = '') {
@@ -2179,9 +2336,6 @@ function jumpToChatMsg(id, fallbackText = '', fallbackName = '') {
         if (who && who !== fallbackName) return false;
       }
       return true;
-    }) || rows.find((el) => {
-      const txt = ($('.ch-txt', el)?.textContent || '').trim().toLowerCase();
-      return txt && (txt.includes(needle) || needle.includes(txt.slice(0, 24)));
     }) || null;
   }
   if (!target) {
@@ -2195,23 +2349,47 @@ function jumpToChatMsg(id, fallbackText = '', fallbackName = '') {
   setTimeout(() => target.classList.remove('is-jump-flash'), 1500);
 }
 
-$('#chMsgs').addEventListener('scroll', updateChatScrollBtn, { passive: true });
+$('#chMsgs').addEventListener('scroll', () => {
+  updateChatScrollBtn();
+  const box = $('#chMsgs');
+  if (box.scrollTop < 60 && kchatHasMore && !kchatLoadingOlder && kchatOnline) {
+    const first = $('.ch-msg', box);
+    const beforeId = first ? Number(first.dataset.id) : 0;
+    if (beforeId > 0) {
+      kchatLoadingOlder = true;
+      kchatSend({ type: 'history', before: beforeId });
+    }
+  }
+}, { passive: true });
 $('#chToBottom').addEventListener('click', () => scrollChatBottom(true));
 $('#chPin')?.addEventListener('click', () => {
   if (pinnedMsgMeta) jumpToChatMsg(pinnedMsgMeta.id, pinnedMsgMeta.text, pinnedMsgMeta.name);
 });
 
 $('#chMsgs').addEventListener('click', (e) => {
+  const sp = e.target.closest('.ch-spoiler');
+  if (sp) { sp.classList.toggle('is-open'); return; }
+  const ext = e.target.closest('[data-ext]');
+  if (ext) {
+    e.preventDefault();
+    invoke('open_external_url', { url: ext.dataset.ext });
+    return;
+  }
+  const trBtn = e.target.closest('[data-play-tid]');
+  if (trBtn) {
+    const tr = tracks.get(trBtn.dataset.playTid);
+    if (tr) playPick(tr, [tr], 'Chat');
+    return;
+  }
   const qEl = e.target.closest('.ch-quote');
   if (qEl) {
     jumpToChatMsg(qEl.dataset.jump, qEl.dataset.jtxt, qEl.dataset.jname);
     return;
   }
-  const whoEl = e.target.closest('[data-who]');
-  if (whoEl && whoEl.dataset.who) {
-    if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return; }
-    awaitingWhoisUid = whoEl.dataset.who;
-    chatWs.send(JSON.stringify({ type: 'whois', uid: awaitingWhoisUid }));
+  const whoEl = e.target.closest('[data-author]');
+  if (whoEl) {
+    const m = msgMap.get(Number(whoEl.dataset.author));
+    if (m?.author) openAuthorCardModal(m.author);
     return;
   }
   const msgEl = e.target.closest('.ch-msg');
@@ -2220,81 +2398,111 @@ $('#chMsgs').addEventListener('click', (e) => {
   const qrx = e.target.closest('[data-qrx]');
   const rx = e.target.closest('[data-rx]');
   if (qrx || rx) {
-    if (!kid.acc) { toast('REAKSIYA UCHUN KAWAII ID BILAN KIRING'); kidLogin(); return; }
+    if (!kchatYou.kawaii_id) { toast('REAKSIYA UCHUN KAWAII ID BILAN KIRING'); kidLogin(); return; }
     const emoji = (qrx || rx).dataset.qrx || (qrx || rx).dataset.rx;
-    if (chatWs && chatWs.readyState === 1) chatWs.send(JSON.stringify({ type: 'react', id, emoji }));
+    const nextEmoji = myReactions.get(id) === emoji ? null : emoji;
+    kchatSend({ type: 'react', id, emoji: nextEmoji });
     return;
   }
   if (e.target.closest('[data-del]')) {
-    if (chatWs && chatWs.readyState === 1) chatWs.send(JSON.stringify({ type: 'delete', id }));
+    kchatSend({ type: 'delete', id });
     return;
   }
   if (e.target.closest('[data-pin]')) {
-    if (chatWs && chatWs.readyState === 1) chatWs.send(JSON.stringify({ type: 'pin', id }));
+    const isPinned = kchatRoom.pin && Number(kchatRoom.pin.id) === id;
+    kchatSend({ type: 'pin', id: isPinned ? null : id });
+    return;
+  }
+  if (e.target.closest('[data-edit]')) {
+    const m = msgMap.get(id);
+    if (m && m.kind === 'text') {
+      replyTo = null;
+      editMsg = m;
+      $('#chReply').hidden = false;
+      $('#chReplyTxt').textContent = 'Tahrirlash';
+      const inp = $('#chInput');
+      inp.value = stripChatPreview('text', m.body);
+      sizeComposer();
+      inp.focus();
+    }
     return;
   }
   if (e.target.closest('[data-rep]')) {
-    if (!kid.acc) { kidLogin(); return; }
+    if (!kchatYou.kawaii_id) { kidLogin(); return; }
     const m = msgMap.get(id);
     if (m) {
+      editMsg = null;
       replyTo = m;
+      const author = m.author?.display_name || m.author?.username || '';
       $('#chReply').hidden = false;
-      $('#chReplyTxt').textContent = `Javob: ${m.name} — ${(m.body || '').slice(0, 40)}`;
+      $('#chReplyTxt').textContent = `Javob: ${author} — ${stripChatPreview(m.kind, m.body).slice(0, 42)}`;
       $('#chInput').focus();
     }
   }
 });
 
-$('#chReplyCancel').addEventListener('click', () => { replyTo = null; $('#chReply').hidden = true; });
+$('#chReplyCancel').addEventListener('click', () => {
+  const wasEdit = !!editMsg;
+  clearChatDraftMode();
+  if (wasEdit) {
+    $('#chInput').value = '';
+    sizeComposer();
+  }
+});
 $('#chStickerBtn').addEventListener('click', () => {
-  if (!kid.acc) { kidLogin(); return; }
+  if (!kchatYou.kawaii_id) { kidLogin(); return; }
   setStickersOpen($('#chStickers').hidden);
 });
 
-const chatInput=$('#chInput');
-function sizeComposer(){
-  const box=$('#chMsgs');
-  const follow=box.scrollHeight-box.scrollTop-box.clientHeight<40;
-  const scroll=chatInput.scrollTop;
-  chatInput.style.height='auto';
-  const height=chatInput.scrollHeight;
-  chatInput.style.height=`${height}px`;
-  chatInput.style.overflowY=height>chatInput.clientHeight?'auto':'hidden';
-  if(height>chatInput.clientHeight)chatInput.scrollTop=chatInput.selectionEnd===chatInput.value.length?height:scroll;
-  $('#chForm').classList.toggle('has-text',!!chatInput.value.trim());
-  if(follow)box.scrollTop=box.scrollHeight;
+const chatInput = $('#chInput');
+function sizeComposer() {
+  const box = $('#chMsgs');
+  const follow = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const scroll = chatInput.scrollTop;
+  chatInput.style.height = 'auto';
+  const height = chatInput.scrollHeight;
+  chatInput.style.height = `${height}px`;
+  chatInput.style.overflowY = height > chatInput.clientHeight ? 'auto' : 'hidden';
+  if (height > chatInput.clientHeight) chatInput.scrollTop = chatInput.selectionEnd === chatInput.value.length ? height : scroll;
+  $('#chForm').classList.toggle('has-text', !!chatInput.value.trim());
+  if (follow) box.scrollTop = box.scrollHeight;
 }
-let inputWidth=0;
-new ResizeObserver(entries=>{
-  const width=entries[0].contentRect.width;
-  if(width&&width!==inputWidth)sizeComposer();
-  inputWidth=width;
+let inputWidth = 0;
+new ResizeObserver((entries) => {
+  const width = entries[0].contentRect.width;
+  if (width && width !== inputWidth) sizeComposer();
+  inputWidth = width;
 }).observe(chatInput);
-chatInput.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
-    if(!e.repeat)$('.ch-send').click();
+    if (!e.repeat) $('.ch-send').click();
   }
 });
 
-
 chatInput.addEventListener('input', () => {
   sizeComposer();
-  if (!kid.acc || !chatWs || chatWs.readyState !== 1) return;
+  if (!kchatYou.can_write || !kchatOnline) return;
   const now = Date.now();
-  if (now - lastTypingSent > 2500) {
+  if (now - lastTypingSent > 2800) {
     lastTypingSent = now;
-    chatWs.send(JSON.stringify({ type: 'typing' }));
+    kchatSend({ type: 'typing' });
   }
 });
 
 function sendChat(payload) {
-  if (!kid.acc) { kidLogin(); return false; }
-  if (!chatWs || chatWs.readyState !== 1) { toast('CHAT ULANMAGAN'); return false; }
-  chatWs.send(JSON.stringify({ type: 'send', ...payload, reply: replyTo ? Number(replyTo.id) : undefined }));
-  replyTo = null;
-  $('#chReply').hidden = true;
-  return true;
+  if (!kchatYou.kawaii_id) { kidLogin(); return false; }
+  if (!kchatOnline) { toast('CHAT ULANMAGAN'); return false; }
+  if (editMsg && payload.kind === 'text') {
+    const ok = kchatSend({ type: 'edit', id: Number(editMsg.id), body: payload.body });
+    clearChatDraftMode();
+    return ok;
+  }
+  const msg = { type: 'send', kind: payload.kind, body: payload.body };
+  if (replyTo) msg.reply_to = Number(replyTo.id);
+  const ok = kchatSend(msg);
+  clearChatDraftMode();
+  return ok;
 }
 
 $('#chForm').addEventListener('submit', (e) => {
@@ -2302,129 +2510,219 @@ $('#chForm').addEventListener('submit', (e) => {
   const inp = $('#chInput');
   const txt = inp.value.trim();
   if (!txt) return;
-  if(!sendChat({ kind: 'text', body: txt }))return;
+  if (!sendChat({ kind: 'text', body: txt })) return;
   inp.value = '';
   sizeComposer();
 });
 
-let chatWs = null;
-function connectChat() {
-  let ws;
-  try { ws = new WebSocket(API.replace('https', 'wss') + '/chat'); } catch { return; }
-  chatWs = ws;
-  ws.onopen = () => {
-    const id = chatId();
-    const nowId = (S.playing && cur?.track) ? cur.track.id : null;
-    ws.send(JSON.stringify({
-      type: 'hello',
-      uid: id.uid,
-      key: id.key,
-      name: kid.acc ? (kid.acc.name || kid.acc.username) : 'Mehmon',
-      avatar: kid.acc ? (kid.acc.avatar ? 'k:' + kid.acc.avatar : 'p:0') : 'p:0',
-      live: S.mode !== 'pick' && S.playing,
-      fg: !document.hidden,
-      card: { now: nowId, likes: S.liked.size, plays: store.get('songs', 0), minutes: Math.round(store.get('listened', 0) / 60) },
-    }));
-  };
-  ws.onmessage = (e) => {
-    let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.type === 'welcome') {
-      addMsgs(m.history || [], true);
+function handleKchatFrame(raw) {
+  let m;
+  try { m = JSON.parse(raw); } catch { return; }
+  switch (m.type) {
+    case 'welcome': {
+      kchatOnline = true;
+      kchatLoadingOlder = false;
+      kchatYou = m.you || { kawaii_id: null, role: 'guest', can_write: false };
+      kchatRoom = m.room || { slow_mode: 0, locked: false, pin: null };
+      kchatHasMore = !!m.has_more;
+      myReactions.clear();
+      if (m.my_reactions && typeof m.my_reactions === 'object') {
+        for (const [mid, em] of Object.entries(m.my_reactions)) myReactions.set(Number(mid), em);
+      }
+      addMsgs(Array.isArray(m.messages) ? m.messages : [], true);
       presence(m);
-      roomPin(m.room);
-      kid.you = m.you || null;
-      if (m.staff) chatStaff = m.staff;
-      if (kid.authed) kidMe();
-      syncListening();
-    } else if (m.type === 'you') {
-      kid.you = m.you || m;
-    } else if (m.type === 'staff') {
-      chatStaff = m.staff || {};
-    } else if (m.type === 'msg') {
-      if (m.m?.uid) typingUsers.delete(m.m.uid);
+      roomPin(kchatRoom);
+      updateChatAuthUI();
+      if (kchatYou.kawaii_id) loadStickers();
+      break;
+    }
+    case 'message': {
+      const msg = m.message;
+      if (!msg) break;
+      if (msg.author?.kawaii_id) typingUsers.delete(msg.author.kawaii_id);
       renderTypingBar();
-      addMsgs([m.m]);
+      addMsgs([msg]);
       const viewingChat = S.view === 'efir' && S.rightPane === 'chat';
-      if (!viewingChat && m.m?.uid !== chatId().uid) {
+      if (viewingChat) {
+        scheduleChatRead();
+      } else if (msg.author?.kawaii_id !== kchatYou.kawaii_id) {
         chatUnreadCount++;
         updateChatUnreadUI();
       }
-    } else if (m.type === 'typing') {
-      if (m.uid && m.uid !== chatId().uid) {
-        typingUsers.set(m.uid, { name: m.name || 'Kimdir', until: Date.now() + 3500 });
-        renderTypingBar();
-        clearTimeout(typingCleanTimer);
-        typingCleanTimer = setTimeout(renderTypingBar, 3600);
+      break;
+    }
+    case 'history': {
+      kchatLoadingOlder = false;
+      if (m.my_reactions && typeof m.my_reactions === 'object') {
+        for (const [mid, em] of Object.entries(m.my_reactions)) myReactions.set(Number(mid), em);
       }
-    } else if (m.type === 'presence') {
-      presence(m);
-    } else if (m.type === 'deleted') {
-      $(`.ch-msg[data-id="${CSS.escape(String(m.id ?? ''))}"]`)?.remove();
-      msgMap.delete(Number(m.id));
+      if (m.mode === 'before') {
+        kchatHasMore = !!m.has_more;
+        prependMsgs(Array.isArray(m.messages) ? m.messages : []);
+      }
+      break;
+    }
+    case 'edited': {
+      const msg = m.message;
+      if (!msg) break;
+      const el = $(`.ch-msg[data-id="${Number(msg.id)}"]`);
+      if (el) el.outerHTML = msgHtml(msg);
+      else msgMap.set(Number(msg.id), msg);
       groupChatMsgs();
-    } else if (m.type === 'purged') {
-      $$(`.ch-msg[data-uid="${CSS.escape(String(m.uid ?? ''))}"]`).forEach((el) => {
-        msgMap.delete(Number(el.dataset.id));
+      break;
+    }
+    case 'deleted': {
+      const id = Number(m.id);
+      $(`.ch-msg[data-id="${id}"]`)?.remove();
+      msgMap.delete(id);
+      myReactions.delete(id);
+      groupChatMsgs();
+      break;
+    }
+    case 'purged': {
+      const who = String(m.kawaii_id || '');
+      $$(`.ch-msg[data-uid="${CSS.escape(who)}"]`).forEach((el) => {
+        const id = Number(el.dataset.id);
+        msgMap.delete(id);
+        myReactions.delete(id);
         el.remove();
       });
       groupChatMsgs();
-    } else if (m.type === 'face') {
-      for (const [mid, msg] of msgMap.entries()) {
-        if (msg.uid === m.uid) {
-          msg.name = m.name || msg.name;
-          msg.avatar = m.avatar || msg.avatar;
-          const el = $(`.ch-msg[data-id="${CSS.escape(String(mid))}"]`);
+      break;
+    }
+    case 'expired': {
+      const upTo = Number(m.up_to || 0);
+      const keep = m.keep != null ? Number(m.keep) : null;
+      for (const id of [...msgMap.keys()]) {
+        if (id <= upTo && id !== keep) {
+          $(`.ch-msg[data-id="${id}"]`)?.remove();
+          msgMap.delete(id);
+          myReactions.delete(id);
+        }
+      }
+      groupChatMsgs();
+      break;
+    }
+    case 'reactions': {
+      const id = Number(m.id);
+      if (m.kawaii_id && m.kawaii_id === kchatYou.kawaii_id) {
+        if (m.emoji) myReactions.set(id, m.emoji);
+        else myReactions.delete(id);
+      }
+      const msg = msgMap.get(id);
+      if (msg) {
+        msg.reactions = m.reactions || {};
+        const el = $(`.ch-msg[data-id="${id}"]`);
+        if (el) el.outerHTML = msgHtml(msg);
+        groupChatMsgs();
+      }
+      break;
+    }
+    case 'seen': {
+      const ids = Array.isArray(m.ids) ? m.ids.map(Number) : [];
+      for (const id of ids) {
+        const msg = msgMap.get(id);
+        if (msg && !msg.seen) {
+          msg.seen = true;
+          const el = $(`.ch-msg[data-id="${id}"]`);
           if (el) el.outerHTML = msgHtml(msg);
         }
       }
       groupChatMsgs();
-    } else if (m.type === 'cleared') {
-      $('#chMsgs').innerHTML = '';
-      msgMap.clear();
-    } else if (m.type === 'room') {
-      roomPin(m);
-    } else if (m.type === 'reactions' || m.type === 'react') {
-      const msg = msgMap.get(Number(m.id));
-      if (msg) {
-        msg.reactions = m.reactions;
-        const el = $(`.ch-msg[data-id="${CSS.escape(String(m.id ?? ''))}"]`);
-        if (el) el.outerHTML = msgHtml(msg);
-        groupChatMsgs();
-      }
-    } else if (m.type === 'user') {
-      if (!awaitingWhoisUid || m.uid === awaitingWhoisUid) {
-        awaitingWhoisUid = null;
-        openUserCardModal(m);
-      }
-    } else if (m.type === 'error') {
-      toast(String(m.text || 'XATO').toUpperCase());
+      break;
     }
-  };
-  ws.onclose = () => {
-    if (chatWs === ws) chatWs = null;
-    $('#chOnline').textContent = 'qayta ulanmoqda…';
-    setTimeout(connectChat, 4000);
-  };
-  const ping = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); else if (ws.readyState > 1) clearInterval(ping); }, 25000);
+    case 'typing': {
+      if (m.kawaii_id && m.kawaii_id !== kchatYou.kawaii_id) {
+        typingUsers.set(m.kawaii_id, { name: m.name || 'Kimdir', until: Date.now() + 4000 });
+        renderTypingBar();
+        clearTimeout(typingCleanTimer);
+        typingCleanTimer = setTimeout(renderTypingBar, 4100);
+      }
+      break;
+    }
+    case 'presence': {
+      presence(m);
+      break;
+    }
+    case 'room': {
+      if (m.room) {
+        kchatRoom = m.room;
+        roomPin(kchatRoom);
+        updateChatAuthUI();
+      }
+      break;
+    }
+    case 'author': {
+      const a = m.author;
+      if (!a?.kawaii_id) break;
+      for (const [mid, msg] of msgMap.entries()) {
+        if (msg.author?.kawaii_id === a.kawaii_id) {
+          msg.author = a;
+          const el = $(`.ch-msg[data-id="${mid}"]`);
+          if (el) el.outerHTML = msgHtml(msg);
+        }
+      }
+      groupChatMsgs();
+      break;
+    }
+    case 'you': {
+      if (m.you) {
+        kchatYou = m.you;
+        updateChatAuthUI();
+        if (kchatYou.kawaii_id) loadStickers();
+      }
+      break;
+    }
+    case 'error': {
+      if (m.code !== 'REAUTH' && m.message) {
+        toast(String(m.message).toUpperCase());
+      }
+      break;
+    }
+  }
+}
+
+async function connectChat() {
+  if (!tauri?.event || !tauri?.core) return;
+  if (!kchatListenersBound) {
+    kchatListenersBound = true;
+    await Promise.all([
+      tauri.event.listen('kchat-frame', ({ payload }) => {
+        if (typeof payload === 'string') handleKchatFrame(payload);
+      }).catch(() => {}),
+      tauri.event.listen('kchat-status', ({ payload }) => {
+        if (payload === 'online') {
+          kchatOnline = true;
+        } else {
+          kchatOnline = false;
+          $('#chOnline').textContent = payload === 'connecting' ? 'ulanmoqda…' : 'qayta ulanmoqda…';
+        }
+      }).catch(() => {}),
+    ]);
+  }
+  invoke('kchat_start').catch(() => {});
 }
 
 function presence(m) {
   if (m.online == null) return;
-  $('#chOnline').textContent = `${m.online} onlayn · ${m.live ?? 0} radioda`;
-  $('#sideOnline').textContent = m.online;
-  const n = m.live ?? m.online;
+  const n = Number(m.online) || 0;
+  $('#chOnline').textContent = `${n} onlayn`;
+  $('#sideOnline').textContent = n;
+  const row = $('#listenersRow');
+  if (row) row.hidden = n <= 0;
   $('#listenersNum').textContent = n;
-  $('#listenersTxt').textContent = n > 0 ? 'kishi hozir tinglayapti' : 'Hozircha hech kim';
+  $('#listenersTxt').textContent = 'onlayn';
 }
 
 function roomPin(r) {
-  const p = r?.pinned || r?.pin;
+  const p = r?.pin || r?.pinned;
   const box = $('#chPin');
-  if (p && (p.body || p.text)) {
-    const clean = (p.body || p.text || '').replace(/\*\*/g, '').trim();
-    pinnedMsgMeta = { id: p.id || p.msgId || '', text: clean, name: p.name || '' };
+  if (p && p.body) {
+    const clean = stripChatPreview(p.kind || 'text', p.body);
+    const author = p.author?.display_name || p.author?.username || p.name || '';
+    pinnedMsgMeta = { id: p.id || '', text: clean, name: author };
     box.hidden = false;
-    $('#chPinTxt').textContent = clean + (p.name ? ` — ${p.name}` : '');
+    $('#chPinTxt').textContent = clean + (author ? ` — ${author}` : '');
   } else {
     pinnedMsgMeta = null;
     box.hidden = true;
@@ -2445,20 +2743,7 @@ function reportPlayTimer(tid) {
 }
 
 function syncListening() {
-  if (!chatWs || chatWs.readyState !== 1) return;
-  const nowId = (S.playing && cur?.track) ? cur.track.id : null;
-  chatWs.send(JSON.stringify({
-    type: 'profile',
-    name: kid.acc ? (kid.acc.name || kid.acc.username) : 'Mehmon',
-    avatar: kid.acc ? (kid.acc.avatar ? 'k:' + kid.acc.avatar : 'p:0') : 'p:0',
-    card: { now: nowId, likes: S.liked.size, plays: store.get('songs', 0), minutes: Math.round(store.get('listened', 0) / 60) },
-  }));
-  chatWs.send(JSON.stringify({
-    type: 'presence',
-    live: S.mode !== 'pick' && S.playing,
-    viewing: S.view === 'efir' && S.rightPane === 'chat',
-    fg: !document.hidden,
-  }));
+  scheduleChatRead();
 }
 
 /* ───────────── Kawaii ID Auth & Safe Sync */
@@ -2515,6 +2800,8 @@ async function kidLogin() {
         kid.authed = true;
         await kidMe();
         await syncProgress();
+        invoke('kchat_reconnect').catch(() => {});
+        loadStickers();
         syncListening();
         toast('KAWAII ID · KIRILDI');
         return;
@@ -3231,6 +3518,7 @@ async function hydrateBlobs() {
     getChatId: () => chatId(),
     getVolume: () => (S.muted ? 0 : S.volume),
     isLocalPlaying: () => S.playing && !audio.paused,
+    onLogin: kidLogin,
     toast,
     getLocalSnapshot: () => {
       const idx = S.mode === 'pick' && cur?.track ? Math.max(0, pickQueue.findIndex((x) => x.id === cur.track.id)) : 0;

@@ -1,31 +1,31 @@
 {
-  "version": "0.8.4",
-  "notes": "Ba'zi qo'shiqlar (ichida MP4/AAC) endi ijro etiladi; radioda qo'shiqlar orasida to'xtash yo'q; LEVEL va VU strelkalar musiqaga qarab harakat qiladi; Linux: dock'da belgi, menyudan ochilmaslik tuzatildi; yangilanishlar va yuklab olish endi radio.kawaii.uz orqali",
-  "pub_date": "2026-10-29T18:28:19Z",
+  "version": "0.9.1",
+  "notes": "Kawaii Connect dizayni yangilandi (minimalistik ikonka va qurilmalar oynasi), eski chat oʻrniga umumiy Kawaii Chat (chat.kawaii.uz) ulandi",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtyci9nQWZ3Tkh1OVJXOXFvd2xsYzNxNmw5SE1Nb3BhYjkwUk56V1pNOHdTdEVoZzE1NWJWdUpoSE1PU2VIaWRiZ1BsUVh3SnY2Vmg3cHkyWTVITWlIYlFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzMjk4NDk5CWZpbGU6S2F3YWlpUmFkaW8tMC44LjQtc2V0dXAuZXhlCnVwSy96YUNTWWd2bEVtemh6d0xMa01sSkNSUGdKQmZjc2VBYlFOaHp1UTNscnZOVDBIWkFJalh2RUZpd1RvcmVoaWhEZXRuRUhZLy83WnpJK3JSbENBPT0K",
-      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.8.4-setup.exe",
-      "sha256": "7228f2f73d02ed58634a26bf8e66428d8e673968f4d61633424290d6707fec5b",
-      "size": 16367287
+      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.9.1-setup.exe",
+      "size": 20116663,
+      "sha256": "bfb3b983a25ef0580541fd687dc0033fbf98e7dc221266f3c4f9a01933cc5fdb",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtycnkreDg0b0ZjWVp3VVV4b0Nsbm1aTHdJekZTRjZzWm1kRHAySFJtSis4clkwa0xuM2ZrSnFLZGUzajRnVGFhREFBRzI0QWFKNEFYd2xUZ25oRE83MEFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODE1MTYyCWZpbGU6S2F3YWlpUmFkaW8tMC45LjEtc2V0dXAuZXhlCXZlcnNpb246MC45LjEKZU5XNFN6OHhBY1g0bkxLU2lBZFhjWWwwRU5wdjBnZ3NiU3RFUG5QQ3FCN2JUMzZ2Tkh4TWl5RHpCcTRqUVlBYnJyUGMrQm9iclVVUkRhajJzTUlFQVE9PQo="
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtycnhrS0VKTEVMRmIveU9hcDJJaVFvaks0eTd4Y1JxUFZNdVd2VlRjTnZ4dXM1L1V5dWs3aC9qQ3UybGZSd1FhN2VWUHNuZUdKYzVqWk5lVGd3K3BSbEFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzMjk4NTg4CWZpbGU6S2F3YWlpUmFkaW8tMC44LjRfYW1kNjQuQXBwSW1hZ2UKV3ZCZnZNMW1rdit2UjJSQUF5Yk5TcnBJMU1DV2pTa1cxZ2pzZW1XbkRFa0dJVEpwYTU1eHNUWERHSHlNZHNqMFRyNnFmM0J5dWJCdHh3S1RjbE85Q3c9PQo=",
-      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.8.4_amd64.AppImage",
-      "sha256": "0d4afa9c54483e1e3b33fc28bb28e810996e0237f7fa4c1ee3c2246e5d46fb55",
-      "size": 21830136
+      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.9.1_amd64.AppImage",
+      "size": 101317112,
+      "sha256": "3c89b3efe5616a6a02103cec3175baa9d7f1383b2c19c2e57515b746a6f4264b",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtyciswK1orMERwMUd4dnJpUzRqdHZlVmZFMU1ocEo5RVM0Q0tTWU96YS9TYmExVnV4NHhQMkhxOTgybEpEeTlSNVZlZjVhSjdqcDdZU212b1RITlZ3RkFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODE1MTYzCWZpbGU6S2F3YWlpUmFkaW8tMC45LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjkuMQpRTmxFUkpCL2JPSEJYamJQSmlvSXZCcnRKc3Z5b3NrSlFXc0lYNEtqSGx5SU80YUNUNklDM1poVUh4LzgxQm9lc1plWkRxYWRlS0hSRXBXWTZIWldCZz09Cg=="
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtycjZ0SWNwQmFnVnplcXFLOUNJb3FMRlNhTTdLN3Nvbkx1Qi9heE5XMnBkd2lsUFIwZGpjeGkxUDV6dWpKVWRWdzJUWlA5VFh6bkdCbkxsc2RNSHdNb2cwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzMjk4NTg4CWZpbGU6S2F3YWlpUmFkaW8tMC44LjRfYW1kNjQuZGViCndtY29QaUxtRjdzQmdlc3RCKzloMjg1NnVHRll4a055bmhZT0JuOGY2d0IrZDhFTXVRNE1pMWxQR1VxZ01RRitXa1QzSkIwMERvNFFMZjR4NGt6eENnPT0K",
-      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.8.4_amd64.deb",
-      "sha256": "ada8d376eab8c532c091f22dd40572def42e8bdac3cf0f6c6b0e0dc846f8fbe2",
-      "size": 15345378
+      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.9.1_amd64.deb",
+      "size": 20757786,
+      "sha256": "2c66b8d9b5c9c0578406c89b22c0fed2c677b5d418699d58797b053219f3cd46",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtycjJYM2N3dExUOEJKSzBYd0k4UXZCM2xneThwSm9PQnVuSGZGQWpKc2J5d2s1aHFXYS94YWxaVm9qYXVYaEVOUld6U3FIOGpKZktkMm1RZkJneEpGdGdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODE1MTY0CWZpbGU6S2F3YWlpUmFkaW8tMC45LjFfYW1kNjQuZGViCXZlcnNpb246MC45LjEKUzJ3R2djVVBidHE0MUdSY1YxaHd1YnNZMnBXazFPN2tBNkVuLzc2dHdsVzRiamlwUlpiZEd6Vytrck8xN0E0N2ZiT21tOEJubWhEallUUHJQRjFKQ2c9PQo="
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtycjZUT2VtV1VYTHpJS3RFdzZaTGVuMVNBbUg4cGhScWsxSVQyWGVMa0J1OVdESkc5Y0VEVEp4OUdRcjBQQ0dTZ3hvWjJDWWY3Vkt4MC82QXp3SHl2bGdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzMjk4NTg5CWZpbGU6S2F3YWlpUmFkaW8tMC44LjQueDg2XzY0LnJwbQpSSTBvYlVaOUtQSXpFREpET2NsaExHVFVkMzZhM2JXQUhlQjVuaVdhQ3hJSEJrY2poOUdPRXhLQ0hlWVJrSStOMWI4WCtPajVibUxHVlRTVEprdEVEUT09Cg==",
-      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.8.4.x86_64.rpm",
-      "sha256": "6021bf0c7f865160598d79750fc241bd3be7596a29797651499ba7fd23e051ac",
-      "size": 18497148
+      "url": "https://radio.kawaii.uz/files/desk/KawaiiRadio-0.9.1.x86_64.rpm",
+      "size": 20763539,
+      "sha256": "5b385ddabc38f79e1a9a69b969709f07dfe44f072a300946715b2643ce744991",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVDhEbDVSREtycnhwZnVCQ1kycUIwZ2pyRVZKTWRqYnVHNjVrQzk1ZWlNTDhmZVg1bU5SR05LRHB1b215Mm5ZRVcvT2V4RDk4a1pMNGorWmRSY3pTa2ZlQnd4eFgzRGdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODE1MTY1CWZpbGU6S2F3YWlpUmFkaW8tMC45LjEueDg2XzY0LnJwbQl2ZXJzaW9uOjAuOS4xCnBGSkJNZnhFNlFxK3FDZ2hlRDVialJkWWRPY0ZNaWVyNGRET0JpcmhNNi9DL2xyKzhaMXNublZJbEhkakI3dHlhN1ovU3BTVUYweFZwbWpYaVpVM0JBPT0K"
     }
-  }
+  },
+  "pub_date": "2027-01-01T14:52:47Z"
 }

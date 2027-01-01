@@ -80,11 +80,28 @@
     return Math.max(0, posMs / 1000);
   }
 
+  function deviceRowHtml(d, isAct) {
+    const isMe = d.id === state.deviceId;
+    const playing = !!state.playback?.playing;
+    const sub = isAct
+      ? (isMe ? (playing ? 'Shu qurilma · chalinmoqda' : 'Shu qurilma · pauzada') : (playing ? 'Chalinmoqda' : 'Pauzada'))
+      : (isMe ? 'Shu yerda tinglash' : 'Oʻtkazish');
+    const eq = isAct
+      ? `<span class="cn-eq${playing ? ' is-play' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>`
+      : '';
+    return `<button type="button" class="cn-item${isAct ? ' is-active' : ''}" data-cn-dev="${esc(d.id)}">
+      <span class="cn-ico">${ICONS[d.kind] || ICONS.web}</span>
+      <span class="cn-meta">
+        <span class="cn-name">${esc(d.name)}</span>
+        <span class="cn-sub">${esc(sub)}</span>
+      </span>
+      ${eq}
+    </button>`;
+  }
+
   function render() {
     const btn = document.getElementById('btnConnect');
     const dot = document.getElementById('cnDot');
-    const banner = document.getElementById('connectBanner');
-    const bannerTxt = document.getElementById('cnBannerTxt');
     const pop = document.getElementById('connectPop');
     const listEl = document.getElementById('cnList');
     const stEl = document.getElementById('cnStatus');
@@ -92,49 +109,53 @@
     const remote = isRemote();
     const act = activeDevice();
     const multi = state.connected && state.devices.length > 1;
+    const isOpen = !!(pop && !pop.hidden);
 
     if (btn) {
+      btn.classList.toggle('is-open', isOpen);
       btn.classList.toggle('is-remote', remote);
       btn.classList.toggle('is-multi', !remote && multi);
+      btn.setAttribute('aria-expanded', String(isOpen));
       btn.title = remote && act
-        ? `${act.name} da chalinmoqda (boshqa qurilma)`
-        : `Qurilmalar (${state.devices.length || 1})`;
+        ? `${act.name} — qurilmalar`
+        : (state.connected ? `Qurilmalar (${state.devices.length})` : 'Qurilmalar');
     }
-    if (dot) dot.hidden = !(remote || multi);
-
-    if (banner && bannerTxt) {
-      banner.hidden = !remote;
-      if (remote && act) {
-        const prefix = state.playback?.playing ? 'Chalinmoqda:' : 'Pauzada:';
-        bannerTxt.textContent = `${prefix} ${act.name}`;
-      }
-    }
+    if (dot) dot.hidden = !remote;
 
     if (stEl) {
-      stEl.textContent = !state.authed ? 'Kawaii ID kerak' : (state.connected ? `${state.devices.length} onlayn` : 'ulanmoqda…');
-      stEl.classList.toggle('is-ok', state.connected);
+      stEl.textContent = !state.authed
+        ? 'Kawaii ID'
+        : (state.connected ? `${state.devices.length} onlayn` : 'ulanmoqda…');
     }
 
     if (listEl) {
       if (!state.authed) {
-        listEl.innerHTML = '<div class="cn-empty">Qurilmalararo boshqarish uchun Profil boʻlimidan Kawaii ID bilan kiring.</div>';
+        listEl.innerHTML =
+          '<div class="cn-empty">Boshqa qurilmalarni koʻrish va boshqarish uchun Kawaii ID bilan kiring.</div>' +
+          '<button type="button" class="cn-login-btn" id="cnLoginBtn">Kirish</button>';
+        listEl.querySelector('#cnLoginBtn')?.addEventListener('click', () => {
+          closePop();
+          state.hooks?.onLogin?.();
+        });
       } else if (!state.devices.length) {
         listEl.innerHTML = '<div class="cn-empty">Qurilmalar yuklanmoqda…</div>';
       } else {
-        listEl.innerHTML = state.devices.map((d) => {
-          const isMe = d.id === state.deviceId;
-          const isAct = d.id === state.playback?.active_device_id;
-          const sub = isAct
-            ? (state.playback?.playing ? 'Hozir chalinmoqda' : 'Faol qurilma (pauza)')
-            : (isMe ? 'Shu qurilma — bosib koʻchirish' : 'Bosib shu qurilmaga oʻtkazish');
-          return `<button type="button" class="cn-item${isAct ? ' is-active' : ''}" data-cn-dev="${esc(d.id)}">
-            <span class="cn-ico">${ICONS[d.kind] || ICONS.web}</span>
-            <span class="cn-meta">
-              <span class="cn-name">${esc(d.name)}${isMe ? ' (bu)' : ''}</span>
-              <span class="cn-sub">${esc(sub)}</span>
-            </span>
-          </button>`;
-        }).join('');
+        const aid = state.playback?.active_device_id || null;
+        const activeDev = aid ? state.devices.find((d) => d.id === aid) : null;
+        const others = state.devices.filter((d) => !activeDev || d.id !== activeDev.id);
+
+        let html = '';
+        if (activeDev) {
+          const cap = state.playback?.playing ? 'Hozir chalinmoqda' : 'Faol qurilma';
+          html += `<div class="cn-sec">${cap}</div>`;
+          html += deviceRowHtml(activeDev, true);
+        }
+        if (others.length) {
+          html += `<div class="cn-sec${activeDev ? ' has-sep' : ''}">${activeDev ? 'Mavjud qurilmalar' : 'Qurilmalar'}</div>`;
+          html += others.map((d) => deviceRowHtml(d, false)).join('');
+        }
+        listEl.innerHTML = html;
+
         listEl.querySelectorAll('[data-cn-dev]').forEach((el) => {
           el.addEventListener('click', () => {
             const targetId = el.dataset.cnDev;
@@ -155,16 +176,23 @@
 
   function positionPop(btn, pop) {
     const r = btn.getBoundingClientRect();
-    const w = 288;
+    const w = pop.offsetWidth || 276;
+    const h = pop.offsetHeight || 180;
     const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.right - w));
-    const top = Math.max(12, r.top - pop.offsetHeight - 10);
+    let top = r.top - h - 10;
+    if (top < 12) top = Math.min(window.innerHeight - h - 12, r.bottom + 10);
     pop.style.left = `${left}px`;
-    pop.style.top = `${top}px`;
+    pop.style.top = `${Math.max(12, top)}px`;
   }
 
   function closePop() {
     const pop = document.getElementById('connectPop');
+    const btn = document.getElementById('btnConnect');
     if (pop) pop.hidden = true;
+    if (btn) {
+      btn.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+    }
   }
 
   function togglePop() {
@@ -176,6 +204,8 @@
     if (open) {
       render();
       requestAnimationFrame(() => positionPop(btn, pop));
+    } else {
+      closePop();
     }
   }
 
@@ -249,7 +279,6 @@
         }
         render();
         state.hooks.onRemoteState?.(state.playback, isRemote());
-        // Agar mahalliy pleyer allaqachon chalayotgan va serverda faol qurilma yo'q bo'lsa, holatni yuboramiz
         if (m.type === 'connect.welcome' && state.hooks.isLocalPlaying() && !state.playback?.playing) {
           report(true);
         }
@@ -275,7 +304,6 @@
         if (m.code === 'AUTH_REQUIRED') {
           state.connected = false;
           render();
-          // kidMe chat uid ni bog'lagandan keyin qayta urinib ko'ramiz
           setTimeout(() => { if (state.authed && !state.connected) { disconnect(); connect(); } }, 3500);
         } else if (m.text) {
           state.hooks.toast?.(String(m.text).toUpperCase());
@@ -316,12 +344,12 @@
       e.stopPropagation();
       togglePop();
     });
-    document.getElementById('cnTakeHere')?.addEventListener('click', () => {
-      transferTo(state.deviceId, state.playback ? !!state.playback.playing : true);
-    });
     document.addEventListener('click', (e) => {
       const pop = document.getElementById('connectPop');
       if (pop && !pop.hidden && !pop.contains(e.target) && !e.target.closest('#btnConnect')) closePop();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closePop();
     });
     window.addEventListener('resize', () => {
       const pop = document.getElementById('connectPop');
